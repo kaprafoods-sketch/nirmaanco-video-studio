@@ -143,6 +143,17 @@ async function handlePost(req: Request) {
       blobs: found.blobs.map((b) => ({ pathname: b.pathname, size: b.size, url: b.url })),
     });
   }
+  // dequeue: drop one id from the queue index (stale-entry cleanup).
+  // The worker calls this when a claim is refused because the job is
+  // already in a terminal state (ready/failed) — the entry is dead and
+  // would otherwise be retried on every poll.
+  if (body.action === "dequeue") {
+    if (!validJobId(body.jobId)) {
+      return NextResponse.json({ error: "Bad or missing jobId." }, { status: 400 });
+    }
+    const removed = await removeFromQueue(body.jobId as string);
+    return NextResponse.json({ ok: true, jobId: body.jobId, dequeued: removed });
+  }
   if (!validJobId(body.jobId)) {
     return NextResponse.json({ error: "Bad or missing jobId." }, { status: 400 });
   }

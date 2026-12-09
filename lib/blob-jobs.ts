@@ -122,8 +122,19 @@ export async function enqueueBlobJob(job: BlobJob): Promise<void> {
 }
 
 /** Remove one id from the worker's queue (after a successful claim). */
-export async function removeFromQueue(id: string): Promise<void> {
-  const q = await readQueue();
-  if (!q.pending.includes(id)) return;
-  await writeQueue(q.pending.filter((p) => p !== id));
+export async function removeFromQueue(id: string): Promise<boolean> {
+  // Blob reads can lag a fresh write by seconds, so a first read that does
+  // not include the id is not proof it is gone — retry a few times before
+  // giving up (observed 2026-12-09: a claim's removal was skipped because
+  // the read returned the pre-enqueue empty queue, leaving a dead entry
+  // that the worker then retried on every poll).
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const q = await readQueue();
+    if (q.pending.includes(id)) {
+      await writeQueue(q.pending.filter((p) => p !== id));
+      return true;
+    }
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 1500));
+  }
+  return false;
 }
