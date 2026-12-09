@@ -72,16 +72,15 @@ export async function putBlobJob(job: BlobJob): Promise<void> {
  * busting and honours the blob's Cache-Control, which defaulted to a
  * month). That made claim/complete read stale state — e.g. complete saw
  * the pre-claim "queued" and refused real work with a 409 (2026-12-09).
- * `get()` with `?cache=0` + auth fetches from origin, guaranteeing the
- * latest content. Simple op.
+ * `get()` fetches with the Blob token (auth) and `useCache: false`, which
+ * the SDK documents as fetching directly from origin. Do NOT append
+ * `?cache=0` to a public blob URL — the edge rejects it with HTTP 400
+ * (observed 2026-12-09); that param is only for private blobs.
  */
 async function readBlobJson<T>(pathname: string): Promise<T | null> {
   if (!BLOB_PUBLIC_URL) return null;
   try {
-    const result = await get(`${BLOB_PUBLIC_URL}/${pathname}?cache=0`, {
-      access: "public",
-      useCache: false,
-    });
+    const result = await get(pathname, { access: "public", useCache: false });
     if (!result || !result.stream) return null;
     return JSON.parse(await new Response(result.stream).text()) as T;
   } catch {
