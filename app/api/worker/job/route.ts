@@ -67,7 +67,7 @@ function validJobId(id: unknown): id is string {
   return typeof id === "string" && /^[A-Za-z0-9-]{4,64}$/.test(id);
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   const unauthorized = checkWorkerAuth(req);
   if (unauthorized) return unauthorized;
   if (!blobConfigured()) {
@@ -111,7 +111,7 @@ export async function POST(req: Request) {
       access: "public",
       contentType: "video/mp4",
       addRandomSuffix: false,
-    allowOverwrite: true,
+      allowOverwrite: true,
     });
     const done: BlobJob = {
       ...job,
@@ -193,4 +193,20 @@ export async function POST(req: Request) {
     { error: 'Unknown action. Use "claim", "fail", or multipart "complete".' },
     { status: 400 }
   );
+}
+
+export async function POST(req: Request) {
+  try {
+    return await handlePost(req);
+  } catch (err) {
+    // The worker needs the real reason, not an empty 500. This route is
+    // secret-authenticated and only ever talks to our own worker, so
+    // returning the message is safe.
+    console.error("[worker/job] POST failed:", err);
+    const msg = err instanceof Error ? err.message : String(err);
+    return NextResponse.json(
+      { error: `Worker route failed: ${msg.slice(0, 500)}` },
+      { status: 500 }
+    );
+  }
 }
