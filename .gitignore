@@ -13,3 +13,6 @@ out-*.mp4
 
 # MCP shared early-customer key — NEVER commit
 MCP-KEY.txt
+
+# TypeScript build info
+tsconfig.tsbuildinfo
