@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { put } from "@vercel/blob";
+import { put, list } from "@vercel/blob";
 import {
   blobConfigured,
   getBlobJob,
@@ -124,16 +124,26 @@ export async function POST(req: Request) {
   }
 
   // --- claim / fail: JSON ---
-  let body: { action?: unknown; jobId?: unknown; error?: unknown };
+  let body: { action?: unknown; jobId?: unknown; error?: unknown; prefix?: unknown };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Body must be JSON." }, { status: 400 });
   }
+  // list: diagnostic + worker fallback discovery. Returns the real blob
+  // pathnames in the store (no jobId needed). Advanced op — do not poll it.
+  if (body.action === "list") {
+    const found = await list({ prefix: typeof body.prefix === "string" ? body.prefix : "" });
+    return NextResponse.json({
+      ok: true,
+      blobs: found.blobs.map((b) => ({ pathname: b.pathname, size: b.size, url: b.url })),
+    });
+  }
   if (!validJobId(body.jobId)) {
     return NextResponse.json({ error: "Bad or missing jobId." }, { status: 400 });
   }
   const jobId = body.jobId as string;
+
   const job = await getBlobJob(jobId);
   if (!job) {
     return NextResponse.json({ error: `Unknown job id "${jobId}".` }, { status: 404 });
