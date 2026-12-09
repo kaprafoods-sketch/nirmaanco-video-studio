@@ -139,3 +139,143 @@ export function auditHook(openingText: string): HookCheck[] {
     },
   ];
 }
+
+// ---------------------------------------------------------------------------
+// Hook RATING — viral-hooks AUDIT mode as the rater.
+// Scores the hook on the four killers (Delay / Confusion / Irrelevance /
+// Disinterest): pass or FLAG with the exact offending words quoted, plus an
+// overall verdict and a rule-based rewrite hint. Used in the Story Planner.
+// ---------------------------------------------------------------------------
+
+export type KillerName = "Delay" | "Confusion" | "Irrelevance" | "Disinterest";
+
+export interface KillerAudit {
+  killer: KillerName;
+  pass: boolean;
+  /** exact offending words quoted (empty when passing) */
+  offending: string;
+  note: string;
+}
+
+export interface HookRating {
+  checks: KillerAudit[];
+  /** 0–4 */
+  score: number;
+  verdict: "good" | "bad";
+  verdictText: string;
+  /** rule-based rewrite hint (shown when the hook fails) */
+  rewriteHint: string;
+}
+
+export function auditHookFull(openingText: string): HookRating {
+  const text = openingText.trim();
+  const words = text.split(/\s+/).filter(Boolean);
+  const lower = text.toLowerCase();
+  const banned = BANNED_OPENERS.find((b) => lower.includes(b));
+
+  // DELAY — topic arrives too late.
+  let delayPass = true;
+  let delayOffending = "";
+  let delayNote = "Topic lands in the first 1–2 seconds.";
+  if (banned) {
+    delayPass = false;
+    delayOffending = banned;
+    delayNote = "Throat-clearing before the topic — delete it, start with the subject.";
+  } else if (words.length === 0) {
+    delayPass = false;
+    delayOffending = "(empty hook)";
+    delayNote = "There is no hook yet.";
+  } else if (words.length > 10) {
+    delayPass = false;
+    delayOffending = words.slice(10).join(" ");
+    delayNote = `${words.length} words — everything after word 10 delays the topic.`;
+  }
+
+  // CONFUSION — must parse on one pass.
+  let confusionPass = true;
+  let confusionOffending = "";
+  let confusionNote = "One pass, one idea.";
+  const dashIdx = text.indexOf("—");
+  const semiIdx = text.indexOf(";");
+  const longWord = words.find((w) => w.replace(/[^a-zA-Z]/g, "").length > 9);
+  const commaCount = (text.match(/,/g) ?? []).length;
+  if (dashIdx !== -1) {
+    confusionPass = false;
+    confusionOffending = "—";
+    confusionNote = "Em dash splits the line — use a short sentence instead.";
+  } else if (semiIdx !== -1) {
+    confusionPass = false;
+    confusionOffending = ";";
+    confusionNote = "Semicolon = two ideas in one line. Split it.";
+  } else if (longWord) {
+    confusionPass = false;
+    confusionOffending = longWord;
+    confusionNote = "Abstract/long word — swap for a simpler one.";
+  } else if (commaCount >= 2) {
+    confusionPass = false;
+    confusionOffending = text;
+    confusionNote = "Nested clauses — one idea per sentence.";
+  }
+
+  // IRRELEVANCE — clear, but not for ME.
+  const hasYou = /\b(you|your|tum|tumhara|aap)\b/i.test(text);
+  const meMatch = text.match(/\b(I|my|me|mine)\b[^.!?]*[.!?]?/i);
+  let relevancePass = true;
+  let relevanceOffending = "";
+  let relevanceNote = "Speaks to the viewer (you/your) or opens with this/why/what.";
+  if (!hasYou && meMatch) {
+    relevancePass = false;
+    relevanceOffending = meMatch[0].trim();
+    relevanceNote = "Creator-POV framing — the viewer can't see themselves in it.";
+  } else if (!hasYou && !/^(this|why|what|how)\b/i.test(text) && words.length > 0) {
+    relevancePass = false;
+    relevanceOffending = text;
+    relevanceNote = "No you/your framing — name the viewer's felt pain.";
+  }
+
+  // DISINTEREST — clear and relevant, still skippable. Needs contrast.
+  const hasContrast =
+    /\b(but|however|instead|not |never|actually|real reason|asli|wrong)\b/i.test(text) ||
+    text.includes("?");
+  let interestPass = true;
+  let interestOffending = "";
+  let interestNote = "A-vs-B contrast opens a real question.";
+  if (!hasContrast && words.length > 0) {
+    interestPass = false;
+    interestOffending = text;
+    interestNote = "No contrast, no open question — what does the viewer believe vs what is true?";
+  }
+
+  const checks: KillerAudit[] = [
+    { killer: "Delay", pass: delayPass, offending: delayOffending, note: delayNote },
+    { killer: "Confusion", pass: confusionPass, offending: confusionOffending, note: confusionNote },
+    { killer: "Irrelevance", pass: relevancePass, offending: relevanceOffending, note: relevanceNote },
+    { killer: "Disinterest", pass: interestPass, offending: interestOffending, note: interestNote },
+  ];
+  const score = checks.filter((c) => c.pass).length;
+  const verdict: "good" | "bad" = score === 4 ? "good" : "bad";
+  const verdictText =
+    score === 4
+      ? "Hook is working — all four killers pass."
+      : score === 3
+        ? "Almost there — one killer is flagging the hook."
+        : score === 2
+          ? "Weak hook — two killers flagging. Rewrite it before rendering."
+          : "Hook will not stop the scroll — rewrite it.";
+
+  const firstFail = checks.find((c) => !c.pass);
+  let rewriteHint = "";
+  if (firstFail?.killer === "Delay" && banned) {
+    rewriteHint = `Delete "${banned}" and start with the topic itself, e.g. "Your train is missing a coach."`;
+  } else if (firstFail?.killer === "Delay") {
+    rewriteHint = "Cut it to under 10 words — keep only the topic + the question it opens.";
+  } else if (firstFail?.killer === "Confusion") {
+    rewriteHint = "Rewrite as two short spoken sentences, simple words, no dashes or semicolons.";
+  } else if (firstFail?.killer === "Irrelevance") {
+    rewriteHint = "Reframe around the viewer: start with 'If you…' or 'Your…' and name a pain they already feel.";
+  } else if (firstFail?.killer === "Disinterest") {
+    rewriteHint = "Add the A-vs-B: 'Most people think X. Actually Y.' — the gap is the curiosity.";
+  }
+
+  return { checks, score, verdict, verdictText, rewriteHint };
+}

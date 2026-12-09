@@ -197,3 +197,66 @@ export async function renderToFile(input: RenderInput): Promise<{ outPath: strin
 export function defaultOutPath(jobId: string): string {
   return path.join(os.tmpdir(), "nirmaanco-video-studio", "renders", `${jobId}.mp4`);
 }
+
+// ---------------------------------------------------------------------------
+// Preview stills — Review step renders 2–3 frames (NOT the full video).
+// ---------------------------------------------------------------------------
+
+export interface StillFrame {
+  /** label shown in the review step */
+  label: string;
+  /** frame number (30fps) */
+  frame: number;
+  /** time in seconds */
+  atSeconds: number;
+}
+
+/** Frame 1, a mid-hook frame (1.5s), and an Answer-beat frame (13s). */
+export function reviewFrames(duration: number): StillFrame[] {
+  const frames: StillFrame[] = [
+    { label: "Frame 1 — Opening", frame: 1, atSeconds: 0 },
+    { label: "Mid-hook — 1.5s", frame: Math.round(1.5 * 30), atSeconds: 1.5 },
+    { label: "Answer beat — 13s", frame: Math.round(13 * 30), atSeconds: 13 },
+  ];
+  return frames.filter((f) => f.atSeconds < duration);
+}
+
+export async function renderStillFrame(input: {
+  script: Script;
+  theme: Theme;
+  frame: number;
+  duration: number;
+  outPath: string;
+}): Promise<string> {
+  const { script, theme, frame, duration, outPath } = input;
+  const chrome = await findChromeExecutable();
+  if (!chrome && !process.env.REMOTION_LAMBDA_FUNCTION_NAME) {
+    throw new RenderError(
+      "No Chrome/Chromium executable on this server, and no Remotion Lambda function is configured.",
+      LOCAL_RENDER_HINT
+    );
+  }
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const { renderStill } = await import("@remotion/renderer");
+  const { selectComposition } = await import("@remotion/renderer");
+  const serveUrl = await getBundle();
+  const composition = await selectComposition({
+    serveUrl,
+    id: "CartoonShort",
+    inputProps: { script, theme, duration },
+  });
+  await renderStill({
+    composition,
+    serveUrl,
+    frame,
+    output: outPath,
+    inputProps: { script, theme, duration },
+    imageFormat: "jpeg",
+    ...(chrome ? { browserExecutable: chrome } : {}),
+  });
+  return outPath;
+}
+
+export function defaultStillPath(jobId: string, index: number): string {
+  return path.join(os.tmpdir(), "nirmaanco-video-studio", "stills", `${jobId}-${index}.jpg`);
+}

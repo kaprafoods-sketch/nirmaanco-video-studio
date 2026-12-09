@@ -3,6 +3,7 @@ node_modules/
 out/
 .vercel/
 render-output/
+data/
 out-*.mp4
 *.mp4
 .env

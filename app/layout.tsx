@@ -13,23 +13,23 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="bg-paper text-ink font-sans antialiased">
         <header className="border-b-2 border-ink">
-          <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
-            <Link href="/" className="flex items-baseline gap-2">
-              <span className="text-2xl font-black tracking-tight">
+          <div className="mx-auto flex max-w-5xl items-center justify-between px-3 py-4 sm:px-4">
+            <Link href="/" className="flex shrink-0 items-baseline gap-2">
+              <span className="text-xl font-black tracking-tight sm:text-2xl">
                 NIRMAANCO
               </span>
               <span className="rounded-full bg-ember px-2 py-0.5 text-xs font-bold text-white">
                 VIDEO STUDIO
               </span>
             </Link>
-            <nav className="flex items-center gap-5 text-sm font-semibold">
+            <nav className="flex items-center gap-3 text-sm font-semibold sm:gap-5">
               <Link href="/" className="hover:text-ember">Studio</Link>
               <Link href="/pricing" className="hover:text-ember">Pricing</Link>
               <a
                 href="https://github.com/kaprafoods-sketch/nirmaanco-video-studio"
                 target="_blank"
                 rel="noreferrer"
-                className="hover:text-ember"
+                className="hidden hover:text-ember sm:inline"
               >
                 GitHub
               </a>

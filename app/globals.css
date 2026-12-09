@@ -2,7 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Nirmaanco Video Studio design tokens — see design-system/MASTER.md.
+   Brand ground: Ember #FF3300, Ink #111111, Paper #FFFFFF, Amber #FFB020. */
+:root {
+  --nvs-ember: #ff3300;
+  --nvs-ink: #111111;
+  --nvs-paper: #ffffff;
+  --nvs-amber: #ffb020;
+  --nvs-ok: #15803d;
+  --nvs-danger: #ff3300;
+  --nvs-muted: rgba(17, 17, 17, 0.6);
+  --nvs-border: #111111;
+  --nvs-border-soft: rgba(17, 17, 17, 0.2);
+  --nvs-radius: 24px;
+}
+
 ::selection {
   background: #ffb020;
   color: #111111;
+}
+
+/* Keyboard focus must always be visible (ui-ux-pro-max priority rule). */
+:focus-visible {
+  outline: 3px solid var(--nvs-ember);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* 44px minimum touch targets for buttons and chips. */
+button,
+a[role="button"],
+input[type="button"] {
+  min-height: 44px;
+}
+
+/* Reduced motion: no transitions or animations for users who ask for it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
