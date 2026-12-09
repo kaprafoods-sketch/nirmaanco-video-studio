@@ -111,6 +111,7 @@ export async function POST(req: Request) {
       access: "public",
       contentType: "video/mp4",
       addRandomSuffix: false,
+    allowOverwrite: true,
     });
     const done: BlobJob = {
       ...job,

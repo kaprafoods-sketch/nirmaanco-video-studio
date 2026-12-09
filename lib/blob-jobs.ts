@@ -56,6 +56,7 @@ export async function putBlobJob(job: BlobJob): Promise<void> {
     access: "public",
     contentType: "application/json",
     addRandomSuffix: false,
+    allowOverwrite: true,
   });
 }
 
@@ -94,6 +95,7 @@ async function writeQueue(pending: string[]): Promise<void> {
     access: "public",
     contentType: "application/json",
     addRandomSuffix: false,
+    allowOverwrite: true,
   });
 }
 
