@@ -138,9 +138,12 @@ API routes (Node runtime)
   POST /api/rewrite-hook ─────► Anthropic (rewrite a failing hook)
   POST /api/stills ───────────► Remotion stills (2–3 preview frames)
   GET  /api/stills/[id]/[i] ──► one JPEG still
-  POST /api/render ───────────► job store (in-memory) + render engine
-  GET  /api/jobs/[id] ────────► job status (polling)
-  GET  /api/jobs/[id]/download ► MP4 bytes
+  POST /api/render ───────────► job store (in-memory local / Blob queue on
+                                  Vercel — the VM worker picks it up) + render engine
+  GET  /api/jobs/[id] ────────► job status (polling; in-memory, then Blob)
+  GET  /api/jobs/[id]/download ► MP4 bytes (local) or Blob redirect (worker)
+  POST /api/worker/job ───────► VM render worker's write-back route
+                                  (claim / complete / fail, WORKER_SECRET auth)
   POST /api/mcp ──────────────► MCP server (Streamable HTTP, same tools
                                   as the stdio server in mcp/server.ts)
   POST /api/social/connect ───► provider OAuth URL (Zernio)
@@ -153,7 +156,9 @@ API routes (Node runtime)
 Render engine (lib/render.ts)
   1. Remotion Lambda — if REMOTION_LAMBDA_FUNCTION_NAME is set
   2. Local renderMedia — needs Chrome on the server machine
-  3. Honest failure — fast error + local command, never a hang
+  3. VM render worker — on Vercel, jobs queue in Blob (lib/blob-jobs.ts)
+     and a worker on the dev VM renders them (see below)
+  4. Honest failure — fast error + local command, never a hang
 
 MCP (lib/mcp-tools.ts — one server, two transports)
   mcp/server.ts (stdio, `npm run mcp:stdio`) + POST /api/mcp (HTTP)
@@ -175,7 +180,9 @@ Remotion composition (remotion/)
 
 Storage
   Templates + prompt pack: templates/ (themes.json, prompt-pack.md)
-  Renders: OS tmp dir (local) / Lambda S3 bucket (cloud). No DB in v1.
+  Renders: OS tmp dir (local) / Lambda S3 bucket (cloud) / Vercel Blob
+    store `nvs-render-queue` (VM worker jobs — jobs/*.json, queue.json,
+    renders/*.mp4; see lib/blob-jobs.ts).
   Scheduled posts: data/scheduled-posts.json (file, local) with an
   in-memory fallback on serverless — same limit as the job store.
 ```
@@ -281,11 +288,26 @@ function limit, and a 30s 1080×1920 render takes 1–3 minutes. The deployed
 app therefore:
 
 - runs script generation, editing and theme picking fully (those work live);
-- refuses a render up front with HTTP 501 + the exact local command when
-  the server has no Chrome and no Lambda function — it never creates a job
-  that could hang, and never claims a render worked when it did not.
-  (Serverless invocations also do not share the in-memory job store, so a
-  job created in one request could not be polled by the next.)
+- queues the render for the **VM render worker** (see below) when the Blob
+  queue is configured — the worker picks up jobs every few minutes, so a
+  video is usually ready 5–8 minutes after the click. The site says so
+  while waiting, and polls slowly (30s) to stay inside the Blob op budget.
+- refuses a render up front with HTTP 501 + the exact local command only
+  when the server has no Chrome, no Lambda function AND no Blob queue — it
+  never creates a job that could hang, and never claims a render worked
+  when it did not.
+
+### VM render worker (no AWS)
+
+`POST /api/render` on Vercel writes `jobs/<id>.json` (status `queued`) to
+the Vercel Blob store `nvs-render-queue` and appends the id to `queue.json`
+(`lib/blob-jobs.ts`). A worker on the dev VM (`~/workspace/nvs-render-worker/`,
+`worker.mjs`) polls the queue every 5 minutes, claims the job via
+`POST /api/worker/job`, renders with local Chrome, verifies the MP4 with
+`ffprobe`, and reports back through the same route — which stores
+`renders/<id>.mp4` in Blob and marks the job `ready`. Full details, limits
+(Blob Hobby op budget ≈ 100 renders/month, one render at a time) and the
+restart procedure are in `~/workspace/nvs-render-worker/README.md`.
 
 Real render paths:
 
@@ -345,9 +367,11 @@ projects.
 
 ## What still needs Jatin
 
-- **AWS account for cloud rendering** — Remotion Lambda (`npm run
-  lambda:deploy`) needs his AWS keys. Until then, renders work locally only
-  and the live site says so honestly.
+- **AWS account for cloud rendering (optional now, not a blocker)** —
+  Remotion Lambda (`npm run lambda:deploy`) needs his AWS keys and would
+  make renders instant. Until then the VM render worker handles cloud
+  renders (5–8 minutes each, ~100/month on the Blob Hobby budget) — the
+  live site queues instead of refusing.
 - **Zernio API key for Instagram publishing** — free signup at zernio.com
   (first 2 accounts free, no card); create a key and set `ZERNIO_API_KEY`
   on the server. Until then the Publish step shows a clear setup message

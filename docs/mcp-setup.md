@@ -47,11 +47,11 @@ If your plan cannot use MCP, the supported path is the web UI
 (paste-your-own-script) or Claude Code / Muse instead. We do not fake a
 ChatGPT connection with unofficial wrappers or browser automation.
 
-## Option B — Local (stdio, for real rendering)
+## Option B — Local (stdio, for instant rendering)
 
-The hosted server cannot render video (Vercel serverless: no Chrome, 10s
-function limit — `start_render` fails fast there with the local command).
-For rendering over MCP, run the server locally:
+The hosted server has no Chrome, so `start_render` there queues the job
+for the VM render worker (picks up every few minutes — expect 5–8 minutes
+total). For instant rendering over MCP, run the server locally:
 
 ```bash
 git clone https://github.com/kaprafoods-sketch/nirmaanco-video-studio

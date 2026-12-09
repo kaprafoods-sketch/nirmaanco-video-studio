@@ -44,11 +44,11 @@ function checkMcpAuth(req: Request): NextResponse | null {
  * Same tools as the stdio server (mcp/server.ts) — both are built from
  * createStudioServer() in lib/mcp-tools.ts.
  *
- * Honest limit: on Vercel serverless each request is isolated, so the
- * render tools behave like the web UI there — start_render fails fast with
- * the local command (no Chrome, 10s limit), and jobs are not shared between
- * requests. Run the app locally (`npm run dev`) or use the stdio server
- * for real rendering over MCP.
+ * Honest limit: on Vercel serverless each request is isolated and there is
+ * no Chrome, so start_render queues the job in Blob for the VM render
+ * worker (picks up every few minutes) instead of rendering in-request, and
+ * get_job_status reads the Blob queue. Run the app locally (`npm run dev`)
+ * or use the stdio server for instant rendering over MCP.
  */
 async function handle(req: Request) {
   const unauthorized = checkMcpAuth(req);

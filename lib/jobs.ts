@@ -20,6 +20,12 @@ export interface Job {
   /** human-readable next step when a render cannot run here */
   hint?: string;
   outputPath?: string;
+  /** public download URL once ready (Blob store for worker jobs) */
+  downloadUrl?: string;
+  /** where the render runs: local Chrome, Lambda, or the VM worker */
+  via?: "local" | "lambda" | "worker";
+  /** when the worker claimed the job (ms epoch) — stale-claim recovery */
+  claimedAt?: number;
   createdAt: number;
   script: Script;
   theme: Theme;
@@ -62,6 +68,8 @@ export function publicJob(job: Job) {
     message: job.message,
     error: job.error,
     hint: job.hint,
+    downloadUrl: job.downloadUrl,
+    via: job.via,
     createdAt: job.createdAt,
   };
 }

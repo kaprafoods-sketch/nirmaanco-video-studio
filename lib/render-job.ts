@@ -4,6 +4,7 @@
 // command instead of creating a job that can never complete.
 
 import { createJob, getJob, updateJob, type Job } from "./jobs";
+import { blobConfigured, enqueueBlobJob } from "./blob-jobs";
 import {
   renderToFile,
   renderCapability,
@@ -21,6 +22,17 @@ export async function startRenderJob(
 ): Promise<{ ok: true; job: Job } | { ok: false; error: string; hint: string }> {
   const cap = await renderCapability();
   if (cap.mode === "none") {
+    // NEW: when Blob is configured, queue for the VM render worker instead
+    // of refusing. The worker polls the Blob queue every few minutes,
+    // renders with local Chrome, and reports back through /api/worker/job.
+    // Without Blob configured, keep the old fast refusal.
+    if (blobConfigured()) {
+      const job = createJob(script, theme, duration);
+      job.via = "worker";
+      job.message = "Queued — the render worker picks up jobs every few minutes.";
+      await enqueueBlobJob(job);
+      return { ok: true, job };
+    }
     return {
       ok: false,
       error:
@@ -29,6 +41,7 @@ export async function startRenderJob(
     };
   }
   const job = createJob(script, theme, duration);
+  job.via = cap.mode;
   void runRender(job.id).catch((e: unknown) => {
     updateJob(job.id, {
       status: "failed",

@@ -12,9 +12,11 @@ export const runtime = "nodejs";
  * the background; the browser polls GET /api/jobs/[id].
  *
  * Honest limits: on Vercel serverless there is no Chrome and the function
- * limit is 10s, so the route refuses FAST (501 + the local command) instead
- * of creating a job that can never complete or be polled — serverless
- * invocations do not share the in-memory job store. On a machine with
+ * limit is 10s, so a render CANNOT run there. When the Blob queue is
+ * configured the job is queued for the VM render worker instead (it picks
+ * up jobs every few minutes — see lib/blob-jobs.ts and the worker README).
+ * Without Blob configured the route refuses FAST (501 + the local command)
+ * instead of creating a job that can never complete. On a machine with
  * Chrome (local dev) it renders for real. With a Lambda function configured
  * it renders via AWS. The job logic lives in lib/render-job.ts (shared
  * with the MCP start_render tool).
@@ -44,5 +46,10 @@ export async function POST(req: Request) {
   if (!started.ok) {
     return NextResponse.json({ error: started.error, hint: started.hint }, { status: 501 });
   }
-  return NextResponse.json({ jobId: started.job.id, status: started.job.status });
+  return NextResponse.json({
+    jobId: started.job.id,
+    status: started.job.status,
+    via: started.job.via,
+    message: started.job.message,
+  });
 }

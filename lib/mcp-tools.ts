@@ -15,6 +15,7 @@ import { THEMES, getTheme } from "./themes";
 import { validateScript, type Script } from "./script";
 import { generateScriptWithClaude } from "./claude";
 import { getJob, publicJob } from "./jobs";
+import { getBlobJob } from "./blob-jobs";
 import { startRenderJob } from "./render-job";
 import {
   renderStillFrame,
@@ -108,7 +109,7 @@ export function createStudioServer(): McpServer {
 
   server.tool(
     "start_render",
-    "Start rendering a 1080×1920, 30fps MP4 (word-by-word captions, no baked audio) from a 5-beat script + theme. Returns a jobId — poll get_job_status. On a server that cannot render (e.g. Vercel serverless: no Chrome, 10s limit) this fails fast with the local render command instead of creating a hanging job.",
+    "Start rendering a 1080×1920, 30fps MP4 (word-by-word captions, no baked audio) from a 5-beat script + theme. Returns a jobId — poll get_job_status. Locally it renders at once. On the hosted server the job is queued for the VM render worker, which picks up jobs every few minutes — expect 5–8 minutes total there. Only on a server with neither local Chrome nor the Blob queue configured does it fail fast with the local render command.",
     {
       script: scriptSchema.describe("The 5-beat script object from generate_script."),
       themeId: z.string().describe("One of the theme ids from list_themes."),
@@ -126,7 +127,11 @@ export function createStudioServer(): McpServer {
       return text({
         jobId: started.job.id,
         status: started.job.status,
-        note: "Poll get_job_status with this jobId. When status is ready, call get_download_url.",
+        via: started.job.via,
+        note:
+          started.job.via === "worker"
+            ? "Queued for the VM render worker — it picks up jobs every few minutes. Poll get_job_status; when status is ready, call get_download_url."
+            : "Poll get_job_status with this jobId. When status is ready, call get_download_url.",
       });
     }
   );
@@ -137,12 +142,12 @@ export function createStudioServer(): McpServer {
     { jobId: z.string() },
     async ({ jobId }) => {
       const job = getJob(jobId);
-      if (!job) {
-        throw new Error(
-          `No job "${jobId}" on this server. Render jobs live in one server process — on serverless deployments they are not shared between requests.`
-        );
-      }
-      return text(publicJob(job));
+      if (job) return text(publicJob(job));
+      const blobJob = await getBlobJob(jobId);
+      if (blobJob) return text(publicJob(blobJob));
+      throw new Error(
+        `No job "${jobId}" on this server. Render jobs live in one server process or in the Blob queue — on serverless deployments only the Blob queue survives between requests.`
+      );
     }
   );
 
@@ -152,14 +157,25 @@ export function createStudioServer(): McpServer {
     { jobId: z.string() },
     async ({ jobId }) => {
       const job = getJob(jobId);
-      if (!job) throw new Error(`No job "${jobId}" on this server.`);
-      if (job.status !== "ready") {
-        throw new Error(`Job is ${job.status}, not ready. Poll get_job_status first.`);
+      if (job) {
+        if (job.status !== "ready") {
+          throw new Error(`Job is ${job.status}, not ready. Poll get_job_status first.`);
+        }
+        return text({
+          jobId,
+          downloadUrl: `/api/jobs/${jobId}/download`,
+          note: "Same origin as the MCP server URL. 1080×1920 MP4, no audio.",
+        });
+      }
+      const blobJob = await getBlobJob(jobId);
+      if (!blobJob) throw new Error(`No job "${jobId}" on this server.`);
+      if (blobJob.status !== "ready" || !blobJob.downloadUrl) {
+        throw new Error(`Job is ${blobJob.status}, not ready. Poll get_job_status first.`);
       }
       return text({
         jobId,
-        downloadUrl: `/api/jobs/${jobId}/download`,
-        note: "Same origin as the MCP server URL. 1080×1920 MP4, no audio.",
+        downloadUrl: blobJob.downloadUrl,
+        note: "Public Blob URL for the finished MP4. 1080×1920, no audio.",
       });
     }
   );

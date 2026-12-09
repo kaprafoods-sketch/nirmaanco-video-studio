@@ -41,6 +41,7 @@ interface JobState {
   message: string;
   error?: string;
   hint?: string;
+  via?: string;
 }
 
 interface Still {
@@ -324,7 +325,7 @@ export default function StudioPage() {
         return;
       }
       setJobId(data.jobId as string);
-      setJob({ status: "queued", progress: 0, message: "Render queued." });
+      setJob({ status: "queued", progress: 0, message: "Render queued.", via: data.via as string | undefined });
       setStep(5);
       setElapsed(0);
       // Prefill the publish step: download URL + caption from the script.
@@ -335,19 +336,21 @@ export default function StudioPage() {
       }
       setCaption(script.question);
       const started = Date.now();
+      // Worker jobs take minutes (the worker polls the queue every 5 min),
+      // so poll slowly and save Blob read ops. Local/Lambda renders poll fast.
+      const pollMs = data.via === "worker" ? 30000 : 2000;
       pollRef.current = setInterval(async () => {
         setElapsed(Math.round((Date.now() - started) / 1000));
         try {
           const r = await fetch(`/api/jobs/${data.jobId}`);
           if (r.status === 404) {
-            // Serverless deployments do not share the in-memory job store,
-            // so the job is unreachable — say so instead of polling forever.
+            // The job exists nowhere (not in-memory, not in the Blob queue).
             if (pollRef.current) clearInterval(pollRef.current);
             setJob({
               status: "failed",
               progress: 0,
               message: "Render status is not available on this deployment.",
-              error: "Serverless functions do not share job state, so this render cannot be tracked here.",
+              error: "Unknown job id — the render was never queued.",
               hint:
                 "Render locally instead:\n" +
                 "  git clone https://github.com/kaprafoods-sketch/nirmaanco-video-studio\n" +
@@ -364,7 +367,7 @@ export default function StudioPage() {
         } catch {
           // keep polling; a single failed poll is not a failed render
         }
-      }, 2000);
+      }, pollMs);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start the render.");
     } finally {
@@ -1161,10 +1164,9 @@ export default function StudioPage() {
 
               {job.status !== "ready" && job.status !== "failed" && elapsed > 90 && (
                 <p className="mt-4 text-sm text-ink/60">
-                  Still rendering after {elapsed}s — a 30s video usually takes
-                  1–3 minutes on a local machine. If this deployment cannot
-                  render, the job will fail with the local command instead of
-                  hanging.
+                  {job.via === "worker"
+                    ? `Still waiting after ${elapsed}s — your video is queued for the render worker, which picks up jobs every few minutes. A video usually takes 5–8 minutes this way.`
+                    : `Still rendering after ${elapsed}s — a 30s video usually takes 1–3 minutes on a local machine. If this deployment cannot render, the job will fail with the local command instead of hanging.`}
                 </p>
               )}
             </div>
@@ -1227,9 +1229,8 @@ export default function StudioPage() {
             />
             <p className="mt-2 text-xs text-ink/50">
               Zernio fetches the MP4 from this URL, so it must be public on
-              the internet. The download link from step 5 works only in this
-              browser session — for a real publish, upload the MP4 somewhere
-              public and paste that URL here.
+              the internet. The download link from step 5 is a public link —
+              paste it here as-is.
             </p>
             <label className="mt-4 block text-sm font-bold">Caption</label>
             <textarea
