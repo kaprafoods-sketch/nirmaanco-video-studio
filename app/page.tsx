@@ -16,22 +16,34 @@ import { auditHookFull, type HookRating } from "@/lib/hook-prompt";
 
 const DURATIONS = [19, 30, 45];
 const KEY_STORAGE = "nvs-anthropic-key";
+const MCP_KEY_STORAGE = "nvs-mcp-key";
 const ZERNIO_PROFILE = "nvs-zernio-profile";
 const ZERNIO_ACCOUNT = "nvs-zernio-account";
 const ZERNIO_USERNAME = "nvs-zernio-username";
 
 const MCP_HTTP_URL = "https://nirmaanco-video-studio.vercel.app/api/mcp";
-const MCP_CLAUDE_CODE_CMD = `claude mcp add --transport http nirmaanco-video-studio ${MCP_HTTP_URL}`;
+const MCP_CONNECT_SCRIPT_URL =
+  "https://raw.githubusercontent.com/kaprafoods-sketch/nirmaanco-video-studio/master/scripts/connect-claude-code.sh";
 const MCP_CLAUDE_CODE_LOCAL =
   "claude mcp add nirmaanco-video-studio -- npx tsx /absolute/path/to/nirmaanco-video-studio/mcp/server.ts";
-const MCP_MUSE_JSON = `{
+
+// The MCP API key is NEVER hardcoded or fetched from the server: the
+// customer pastes their own key once into the Connect panel (stored only in
+// their browser's localStorage), and every config/command below is built
+// from it. With no key entered, "<your-key>" is emitted as a placeholder.
+function mcpConfigJson(key: string) {
+  return `{
   "mcpServers": {
     "nirmaanco-video-studio": {
       "url": "${MCP_HTTP_URL}",
-      "transport": "http"
+      "transport": "http",
+      "headers": {
+        "Authorization": "Bearer ${key}"
+      }
     }
   }
 }`;
+}
 
 type Step = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -99,6 +111,10 @@ export default function StudioPage() {
   const [suggestOffset, setSuggestOffset] = useState(0);
   const [duration, setDuration] = useState(30);
   const [apiKey, setApiKey] = useState("");
+  // MCP Connect panel — key lives only in this browser (localStorage)
+  const [mcpKey, setMcpKey] = useState("");
+  const [mcpKeyShown, setMcpKeyShown] = useState(false);
+  const [mcpTab, setMcpTab] = useState<"code" | "desktop" | "chatgpt" | "muse">("code");
   const [pasted, setPasted] = useState("");
   const [showPaste, setShowPaste] = useState(false);
   const [script, setScript] = useState<Script | null>(null);
@@ -140,6 +156,7 @@ export default function StudioPage() {
   useEffect(() => {
     try {
       setApiKey(localStorage.getItem(KEY_STORAGE) ?? "");
+      setMcpKey(localStorage.getItem(MCP_KEY_STORAGE) ?? "");
       setZProfileId(localStorage.getItem(ZERNIO_PROFILE) ?? "");
       setZAccountId(localStorage.getItem(ZERNIO_ACCOUNT) ?? "");
       setZUsername(localStorage.getItem(ZERNIO_USERNAME) ?? "");
@@ -186,6 +203,26 @@ export default function StudioPage() {
       // ignore
     }
   }
+
+  // MCP key: pasted by the customer, kept only in their browser. Every
+  // copy button below emits its text with this key filled in; with no key
+  // entered it emits "<your-key>" as a placeholder instead.
+  function saveMcpKey(value: string) {
+    setMcpKey(value);
+    try {
+      if (value.trim()) localStorage.setItem(MCP_KEY_STORAGE, value.trim());
+      else localStorage.removeItem(MCP_KEY_STORAGE);
+    } catch {
+      // ignore
+    }
+  }
+
+  const mcpKeyValue = mcpKey.trim();
+  const mcpKeyDisplay = mcpKeyValue || "<your-key>";
+  const mcpCodeCmd = `claude mcp add --transport http nirmaanco-video-studio ${MCP_HTTP_URL} --header "Authorization: Bearer ${mcpKeyDisplay}"`;
+  const mcpCodeVerify = "claude mcp list";
+  const mcpInstallCmd = `curl -fsSL ${MCP_CONNECT_SCRIPT_URL} | bash`;
+  const mcpJson = mcpConfigJson(mcpKeyDisplay);
 
   async function generateScript() {
     if (!question.trim()) {
@@ -555,69 +592,210 @@ export default function StudioPage() {
           <span className="rounded-full bg-ember px-2 py-0.5 text-xs font-bold text-white">LIVE</span>
         </div>
         <p className="mt-2 max-w-2xl text-sm text-paper/80">
-          Drive the whole studio from Claude Code, Muse or ChatGPT — list
-          niches, suggest questions, generate a script, preview frames, render,
-          publish or schedule to Instagram. No install needed for the hosted
-          server.
+          Drive the whole studio from Claude Code, Claude Desktop, Muse or
+          ChatGPT — list niches, suggest questions, generate a script, preview
+          frames, render, publish or schedule to Instagram. No install needed
+          for the hosted server.
         </p>
-        <div className="mt-4 space-y-3">
-          <div className="rounded-2xl border border-paper/20 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-bold">Claude Code — hosted, one command</p>
-              <CopyBtn text={MCP_CLAUDE_CODE_CMD} label="Claude Code hosted command" />
-            </div>
-            <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
-              {MCP_CLAUDE_CODE_CMD}
-            </code>
-          </div>
-          <div className="rounded-2xl border border-paper/20 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-bold">Muse — config snippet</p>
-              <CopyBtn text={MCP_MUSE_JSON} label="Muse config" />
-            </div>
-            <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-amber">{MCP_MUSE_JSON}</pre>
-          </div>
-          <div className="rounded-2xl border border-paper/20 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-bold">ChatGPT — Plugins, paste the server URL</p>
-              <CopyBtn text={MCP_HTTP_URL} label="MCP server URL" />
-            </div>
-            <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
-              {MCP_HTTP_URL}
-            </code>
-            <p className="mt-2 text-xs text-paper/60">
-              ChatGPT web: Plugins → + → Add custom MCP server, paste the URL
-              above. Remote servers only, web only. Full write tools need a
-              Business / Enterprise / Edu plan — Pro gets read/fetch only
-              (browse and generate, no render or publish). Free, Go and Plus
-              cannot add custom servers.
-            </p>
-          </div>
-          <div className="rounded-2xl border border-paper/20 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-bold">Local stdio — for real rendering over MCP</p>
-              <CopyBtn text={MCP_CLAUDE_CODE_LOCAL} label="Claude Code local command" />
-            </div>
-            <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
-              {MCP_CLAUDE_CODE_LOCAL}
-            </code>
-            <p className="mt-2 text-xs text-paper/60">
-              If the owner enabled API-key auth, Claude Code clients add{" "}
-              <code className="font-mono text-amber">
-                --header &quot;Authorization: Bearer &lt;your-key&gt;&quot;
-              </code>{" "}
-              to the hosted command. Full setup doc:{" "}
-              <a
-                className="font-bold text-amber underline"
-                href="https://github.com/kaprafoods-sketch/nirmaanco-video-studio/blob/master/docs/mcp-setup.md"
-                target="_blank"
-                rel="noreferrer"
+
+        {/* ---- Your MCP key (paste once, stays in this browser only) ---- */}
+        <div className="mt-4 rounded-2xl border border-paper/20 p-3">
+          <label htmlFor="mcp-key" className="text-sm font-bold">
+            1 · Paste your MCP API key
+          </label>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input
+              id="mcp-key"
+              type={mcpKeyShown ? "text" : "password"}
+              value={mcpKey}
+              onChange={(e) => saveMcpKey(e.target.value)}
+              placeholder="Your MCP key — from the studio owner"
+              autoComplete="off"
+              spellCheck={false}
+              className="min-w-0 flex-1 rounded-xl border-2 border-paper/30 bg-transparent px-3 py-2 font-mono text-sm text-paper placeholder:text-paper/40 focus:border-amber focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setMcpKeyShown((v) => !v)}
+              className="shrink-0 rounded-full border-2 border-paper/40 px-3 py-1 text-xs font-bold text-paper hover:border-paper"
+            >
+              {mcpKeyShown ? "Hide" : "Show"}
+            </button>
+            {mcpKeyValue && (
+              <button
+                type="button"
+                onClick={() => saveMcpKey("")}
+                className="shrink-0 rounded-full border-2 border-paper/40 px-3 py-1 text-xs font-bold text-paper hover:border-paper"
               >
-                docs/mcp-setup.md
-              </a>
-            </p>
+                Forget
+              </button>
+            )}
           </div>
+          <p className="mt-2 text-xs text-paper/60">
+            Saved only in this browser (localStorage) — it is never sent to
+            our server. Every copy button below fills your key in
+            automatically. {mcpKeyValue ? (
+              <>Key saved — you are ready to connect.</>
+            ) : (
+              <>No key yet? The copy buttons use <code className="font-mono text-amber">&lt;your-key&gt;</code> as a
+              placeholder — replace it with the key the studio owner gave
+              you. Without a key the server answers 401.</>
+            )}
+          </p>
         </div>
+
+        {/* ---- Per-client tabs ---- */}
+        <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="MCP client">
+          {(
+            [
+              ["code", "Claude Code"],
+              ["desktop", "Claude Desktop"],
+              ["chatgpt", "ChatGPT"],
+              ["muse", "Muse"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={mcpTab === id}
+              onClick={() => setMcpTab(id)}
+              className={`rounded-full border-2 px-4 py-2 text-sm font-bold ${
+                mcpTab === id
+                  ? "border-amber bg-amber text-ink"
+                  : "border-paper/30 text-paper hover:border-paper"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3 space-y-3">
+          {mcpTab === "code" && (
+            <>
+              <div className="rounded-2xl border border-paper/20 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold">2 · Run this one command in Terminal</p>
+                  <CopyBtn text={mcpCodeCmd} label="Claude Code hosted command" />
+                </div>
+                <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
+                  {mcpCodeCmd}
+                </code>
+                <p className="mt-2 text-xs text-paper/60">
+                  Then check it worked:{" "}
+                  <code className="font-mono text-amber">{mcpCodeVerify}</code>{" "}
+                  should list nirmaanco-video-studio. Test it by asking:{" "}
+                  &ldquo;List the tools on nirmaanco-video-studio and suggest
+                  three questions for the Science niche.&rdquo;
+                </p>
+              </div>
+              <div className="rounded-2xl border border-paper/20 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold">Or — one-line installer (Mac / Linux)</p>
+                  <CopyBtn text={mcpInstallCmd} label="One-line installer command" />
+                </div>
+                <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
+                  {mcpInstallCmd}
+                </code>
+                <p className="mt-2 text-xs text-paper/60">
+                  It asks for your key (typed hidden) and runs the command
+                  above for you. The key is never in the script and never
+                  leaves your machine — it goes straight to{" "}
+                  <code className="font-mono text-amber">claude mcp add</code>.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-paper/20 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold">Local stdio — for instant rendering over MCP</p>
+                  <CopyBtn text={MCP_CLAUDE_CODE_LOCAL} label="Claude Code local command" />
+                </div>
+                <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
+                  {MCP_CLAUDE_CODE_LOCAL}
+                </code>
+                <p className="mt-2 text-xs text-paper/60">
+                  The hosted server queues renders for the worker (5–8
+                  minutes). Run the server locally for instant rendering.
+                  No API key needed for the local server.
+                </p>
+              </div>
+            </>
+          )}
+
+          {mcpTab === "desktop" && (
+            <div className="rounded-2xl border border-paper/20 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold">2 · Paste this into your Claude Desktop config</p>
+                <CopyBtn text={mcpJson} label="Claude Desktop config" />
+              </div>
+              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-amber">{mcpJson}</pre>
+              <p className="mt-2 text-xs text-paper/60">
+                Config file — macOS:{" "}
+                <code className="font-mono text-amber">~/Library/Application Support/Claude/claude_desktop_config.json</code>
+                {" "}· Windows:{" "}
+                <code className="font-mono text-amber">%APPDATA%\Claude\claude_desktop_config.json</code>
+                . Add the block under <code className="font-mono text-amber">mcpServers</code>,
+                save, then restart Claude Desktop.
+              </p>
+            </div>
+          )}
+
+          {mcpTab === "chatgpt" && (
+            <div className="rounded-2xl border border-paper/20 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold">2 · Add the server in ChatGPT</p>
+                <CopyBtn text={MCP_HTTP_URL} label="MCP server URL" />
+              </div>
+              <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
+                {MCP_HTTP_URL}
+              </code>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-paper/80">
+                <li>Open ChatGPT on the web → Plugins → + → Add custom MCP server.</li>
+                <li>Paste the URL above and create it as a plugin.</li>
+                <li>Pick the auth option it offers (OAuth / no authentication).</li>
+              </ol>
+              <p className="mt-2 text-xs text-paper/60">
+                Remote servers only, web only — no MCP in the mobile apps.
+                Full write tools need a Business / Enterprise / Edu plan —
+                Pro gets read/fetch only (browse and generate, no render or
+                publish). Free, Go and Plus cannot add custom servers.
+              </p>
+              <p className="mt-2 text-xs text-paper/60">
+                Heads-up: the hosted server currently requires an API key,
+                and ChatGPT cannot send a custom header — so ChatGPT will
+                get a 401 until OAuth lands. Use the web UI or Claude Code /
+                Muse for now.
+              </p>
+            </div>
+          )}
+
+          {mcpTab === "muse" && (
+            <div className="rounded-2xl border border-paper/20 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-bold">2 · Paste this into your Muse MCP config</p>
+                <CopyBtn text={mcpJson} label="Muse config" />
+              </div>
+              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs text-amber">{mcpJson}</pre>
+              <p className="mt-2 text-xs text-paper/60">
+                Add the block under <code className="font-mono text-amber">mcpServers</code> in
+                your Muse config, then restart Muse. Test it by asking:{" "}
+                &ldquo;List the tools on nirmaanco-video-studio.&rdquo;
+              </p>
+            </div>
+          )}
+        </div>
+
+        <p className="mt-4 text-xs text-paper/60">
+          Full setup doc:{" "}
+          <a
+            className="font-bold text-amber underline"
+            href="https://github.com/kaprafoods-sketch/nirmaanco-video-studio/blob/master/docs/mcp-setup.md"
+            target="_blank"
+            rel="noreferrer"
+          >
+            docs/mcp-setup.md
+          </a>
+        </p>
       </section>
 
       {/* steps header */}

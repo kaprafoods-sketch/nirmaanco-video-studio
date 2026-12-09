@@ -5,6 +5,26 @@ The studio exposes its own MCP server — the same tools as the web UI
 list themes, start a render, check job status, get the download link,
 schedule to Instagram, list scheduled posts). Two transports, one tool list.
 
+## One-click connect (home page — easiest)
+
+The home page has a **Connect with MCP** panel. Paste your MCP API key
+once (it is stored only in your browser's localStorage — never sent to
+our server), pick your client tab — Claude Code, Claude Desktop, ChatGPT
+or Muse — and hit Copy. Every command and config is emitted with your key
+already filled in. With no key entered, the copies use `<your-key>` as a
+placeholder. The key itself comes from the studio owner; without a valid
+key the server answers 401.
+
+For Claude Code on a Mac, the panel also offers a one-line installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kaprafoods-sketch/nirmaanco-video-studio/master/scripts/connect-claude-code.sh | bash
+```
+
+It asks for your key (typed hidden) and runs `claude mcp add` for you.
+The key is never in the script. Script source:
+`scripts/connect-claude-code.sh`.
+
 ## Option A — Hosted (no install)
 
 Server URL: `https://nirmaanco-video-studio.vercel.app/api/mcp`
@@ -13,21 +33,34 @@ Server URL: `https://nirmaanco-video-studio.vercel.app/api/mcp`
 **Claude Code**
 
 ```bash
-claude mcp add --transport http nirmaanco-video-studio https://nirmaanco-video-studio.vercel.app/api/mcp
+claude mcp add --transport http nirmaanco-video-studio https://nirmaanco-video-studio.vercel.app/api/mcp --header "Authorization: Bearer <key>"
 ```
 
-**Muse** — add to your MCP config:
+Then verify with `claude mcp list`, and test by asking: "List the tools
+on nirmaanco-video-studio and suggest three questions for the Science
+niche."
+
+**Claude Desktop** — paste into your config file (macOS:
+`~/Library/Application Support/Claude/claude_desktop_config.json`;
+Windows: `%APPDATA%\Claude\claude_desktop_config.json`), then restart
+Claude Desktop:
 
 ```json
 {
   "mcpServers": {
     "nirmaanco-video-studio": {
       "url": "https://nirmaanco-video-studio.vercel.app/api/mcp",
-      "transport": "http"
+      "transport": "http",
+      "headers": {
+        "Authorization": "Bearer <key>"
+      }
     }
   }
 }
 ```
+
+**Muse** — same JSON block as Claude Desktop, in your Muse MCP config.
+Restart Muse after saving.
 
 **ChatGPT — works, with plan limits.** ChatGPT connects to remote MCP
 servers from **Plugins > + > Add custom MCP server**: paste the server URL
@@ -42,6 +75,10 @@ that matter (OpenAI's help pages, checked November 2026):
   and generate scripts, but cannot start renders or publish/schedule.
   Free, Go and Plus have no custom MCP server path.
 - Write actions ask for confirmation each time in ChatGPT.
+- **Key-auth limit (current):** the hosted server requires an API key,
+  and ChatGPT cannot send a custom `Authorization` header — so ChatGPT
+  gets a 401 until OAuth lands. Use the web UI or Claude Code / Muse
+  for now.
 
 If your plan cannot use MCP, the supported path is the web UI
 (paste-your-own-script) or Claude Code / Muse instead. We do not fake a
@@ -110,9 +147,12 @@ The hosted server accepts an optional API key per customer:
 - On Vercel: Project → Settings → Environment Variables → add
   `MCP_API_KEYS`, then redeploy. Never put keys in the repo.
 - Claude Code passes the header with `--header "Authorization: Bearer
-  <key>"` on `claude mcp add --transport http`. For ChatGPT, pick OAuth
-  or no authentication when adding the server; API-key headers are not
-  supported there, so key auth applies to Claude Code / Muse clients.
+  <key>"` on `claude mcp add --transport http`; Claude Desktop and Muse
+  pass it as the `headers` block in their `mcpServers` JSON. For ChatGPT,
+  pick OAuth or no authentication when adding the server; API-key headers
+  are not supported there, so key auth applies to Claude Code / Claude
+  Desktop / Muse clients — with keys enabled, ChatGPT gets a 401 until
+  OAuth lands.
 - OAuth (proper per-user login) is the follow-up step — not shipped yet.
 
 ## Keys and approval

@@ -44,10 +44,16 @@ server. No npm, no Node on their machine.
 ## Connect with MCP — headline feature, top of the home page
 
 The app exposes its own MCP server (Node + `@modelcontextprotocol/sdk`),
-so any user can drive the studio from Claude Code, Muse or ChatGPT:
+so any user can drive the studio from Claude Code, Claude Desktop, Muse or
+ChatGPT. **One-click connect:** the home-page Connect panel takes the
+customer's API key once (stored only in their browser) and emits
+copy-ready configs per client — Claude Code command, Claude Desktop /
+Muse JSON, ChatGPT steps — with the key already filled in, plus a
+one-line Mac installer (`scripts/connect-claude-code.sh`, prompts for the
+key, never embeds it). No key value is ever served by the site.
 
 - **Hosted (Streamable HTTP):** `https://nirmaanco-video-studio.vercel.app/api/mcp`
-  — Claude Code: `claude mcp add --transport http nirmaanco-video-studio https://nirmaanco-video-studio.vercel.app/api/mcp`
+  — Claude Code: `claude mcp add --transport http nirmaanco-video-studio https://nirmaanco-video-studio.vercel.app/api/mcp --header "Authorization: Bearer <key>"`
 - **Local (stdio):** `npm run mcp:stdio` — `mcp/server.ts`. Use this for
   real rendering over MCP (the hosted server cannot render — see below).
 - **Tools (studio-internal only):** `list_niches`, `suggest_questions`,
@@ -61,12 +67,15 @@ so any user can drive the studio from Claude Code, Muse or ChatGPT:
   `Authorization: Bearer <key>` (Claude Code: `--header "Authorization:
   Bearer <key>"`). With no keys set the endpoint is open — set keys in
   production before enabling Instagram publishing. OAuth is the follow-up.
-- **Client differences (honest):** Claude Code and Muse connect to remote
-  MCP servers directly. **ChatGPT connects via Plugins → Add custom MCP
-  server** (remote HTTPS, web only): full read + write tools need a
-  Business / Enterprise / Edu plan; Pro gets read/fetch only; Free, Go and
-  Plus cannot add custom servers. Full setup doc: `docs/mcp-setup.md`. No
-  unofficial wrappers or browser automation are used to fake any connection.
+- **Client differences (honest):** Claude Code, Claude Desktop and Muse
+  connect to remote MCP servers directly, with the API key in the header /
+  config. **ChatGPT connects via Plugins → Add custom MCP server**
+  (remote HTTPS, web only): full read + write tools need a Business /
+  Enterprise / Edu plan; Pro gets read/fetch only; Free, Go and Plus
+  cannot add custom servers. With key auth enabled, ChatGPT cannot send a
+  custom header, so it gets a 401 until OAuth lands. Full setup doc:
+  `docs/mcp-setup.md`. No unofficial wrappers or browser automation are
+  used to fake any connection.
 
 ## Connect your AI (BYOAI — prominent on the home page)
 
