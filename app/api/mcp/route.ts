@@ -5,13 +5,41 @@ import { createStudioServer } from "@/lib/mcp-tools";
 export const runtime = "nodejs";
 
 /**
+ * API-key auth (optional, off unless configured).
+ *
+ * Set MCP_API_KEYS in env to a comma-separated list of per-customer keys
+ * to require `Authorization: Bearer <key>` on every MCP request. With no
+ * keys configured the endpoint is open (dev mode) — set keys in production
+ * before enabling anything that publishes (see ZERNIO_API_KEY): without
+ * auth, anyone who finds the URL could call schedule_instagram /
+ * publish_instagram with approved=true. OAuth is the follow-up step; see
+ * docs/mcp-setup.md.
+ */
+function checkMcpAuth(req: Request): NextResponse | null {
+  const keys = (process.env.MCP_API_KEYS || "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+  if (keys.length === 0) return null;
+  const header = req.headers.get("authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (token && keys.includes(token)) return null;
+  return NextResponse.json(
+    { error: "Unauthorized: pass a valid MCP API key as Authorization: Bearer <key>." },
+    { status: 401 }
+  );
+}
+
+/**
  * POST /api/mcp — the hosted MCP server (Streamable HTTP transport).
  *
  * Any MCP client can connect here:
  *   Claude Code: claude mcp add --transport http nirmaanco-video-studio https://nirmaanco-video-studio.vercel.app/api/mcp
  *   Muse:      see docs/mcp-setup.md for the config snippet.
- *   ChatGPT:   limited — MCP works in ChatGPT developer mode / ChatGPT apps
- *              only. See docs/mcp-setup.md; we do not claim universal support.
+ *   ChatGPT:   Plugins > Add custom MCP server, paste the URL above.
+ *              Remote servers only, web only; full write tools need a
+ *              Business / Enterprise / Edu plan (Pro gets read/fetch only).
+ *              See docs/mcp-setup.md.
  *
  * Same tools as the stdio server (mcp/server.ts) — both are built from
  * createStudioServer() in lib/mcp-tools.ts.
@@ -23,6 +51,8 @@ export const runtime = "nodejs";
  * for real rendering over MCP.
  */
 async function handle(req: Request) {
+  const unauthorized = checkMcpAuth(req);
+  if (unauthorized) return unauthorized;
   const server = createStudioServer();
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless: no session tracking on serverless

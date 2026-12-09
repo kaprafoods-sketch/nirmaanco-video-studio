@@ -52,13 +52,21 @@ so any user can drive the studio from Claude Code, Muse or ChatGPT:
   real rendering over MCP (the hosted server cannot render — see below).
 - **Tools (studio-internal only):** `list_niches`, `suggest_questions`,
   `generate_script` (5-beat + hook rating, BYOAI key per call),
-  `list_themes`, `start_render`, `get_job_status`, `get_download_url`,
+  `list_themes`, `preview_frames` (2–3 review JPEGs before the render),
+  `start_render`, `get_job_status`, `get_download_url`,
+  `publish_instagram` (publish now, requires `approved: true`),
   `schedule_instagram` (requires `approved: true`), `list_scheduled_posts`.
+- **Auth (optional, off unless configured):** set `MCP_API_KEYS` in env to a
+  comma-separated list of per-customer keys; clients then send
+  `Authorization: Bearer <key>` (Claude Code: `--header "Authorization:
+  Bearer <key>"`). With no keys set the endpoint is open — set keys in
+  production before enabling Instagram publishing. OAuth is the follow-up.
 - **Client differences (honest):** Claude Code and Muse connect to remote
-  MCP servers directly. **ChatGPT's MCP support is limited** — developer
-  mode / ChatGPT apps only; there is no paste-a-URL path in ChatGPT today.
-  Full setup doc: `docs/mcp-setup.md`. No unofficial wrappers or browser
-  automation are used to fake any connection.
+  MCP servers directly. **ChatGPT connects via Plugins → Add custom MCP
+  server** (remote HTTPS, web only): full read + write tools need a
+  Business / Enterprise / Edu plan; Pro gets read/fetch only; Free, Go and
+  Plus cannot add custom servers. Full setup doc: `docs/mcp-setup.md`. No
+  unofficial wrappers or browser automation are used to fake any connection.
 
 ## Connect your AI (BYOAI — prominent on the home page)
 
@@ -150,8 +158,10 @@ Render engine (lib/render.ts)
 MCP (lib/mcp-tools.ts — one server, two transports)
   mcp/server.ts (stdio, `npm run mcp:stdio`) + POST /api/mcp (HTTP)
   Tools: list_niches, suggest_questions, generate_script, list_themes,
-  start_render, get_job_status, get_download_url, schedule_instagram
-  (requires approved=true), list_scheduled_posts. See docs/mcp-setup.md.
+  preview_frames, start_render, get_job_status, get_download_url,
+  publish_instagram (requires approved=true), schedule_instagram
+  (requires approved=true), list_scheduled_posts. Optional API-key auth
+  via MCP_API_KEYS env (see docs/mcp-setup.md).
 
 Instagram (lib/social/ — provider interface, swappable)
   Current provider: Zernio (API v2, https://api.zernio.com/v2).

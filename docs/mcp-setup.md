@@ -29,13 +29,23 @@ claude mcp add --transport http nirmaanco-video-studio https://nirmaanco-video-s
 }
 ```
 
-**ChatGPT — limited, read this first.** ChatGPT does not connect to
-arbitrary remote MCP servers the way Claude Code and Muse do. MCP works in
-ChatGPT **developer mode / ChatGPT apps** only (a developer builds a ChatGPT
-app around the server). There is no paste-a-URL-and-go path in ChatGPT
-today, and we do not fake one with unofficial wrappers or browser
-automation. If you use ChatGPT, the supported path is the web UI
-(paste-your-own-script) or a ChatGPT app built on this server.
+**ChatGPT — works, with plan limits.** ChatGPT connects to remote MCP
+servers from **Plugins > + > Add custom MCP server**: paste the server URL
+above, pick OAuth or no authentication, and create it as a plugin. Rules
+that matter (OpenAI's help pages, checked November 2026):
+
+- Remote servers only, **web only** — no MCP in the mobile apps, and
+  ChatGPT cannot start a local stdio server.
+- **Full MCP (read + write tools)** is only for **Business, Enterprise
+  and Edu** plans. **Pro** can connect custom servers with **read/fetch
+  permissions only** — so a Pro user can list niches, suggest questions
+  and generate scripts, but cannot start renders or publish/schedule.
+  Free, Go and Plus have no custom MCP server path.
+- Write actions ask for confirmation each time in ChatGPT.
+
+If your plan cannot use MCP, the supported path is the web UI
+(paste-your-own-script) or Claude Code / Muse instead. We do not fake a
+ChatGPT connection with unofficial wrappers or browser automation.
 
 ## Option B — Local (stdio, for real rendering)
 
@@ -78,10 +88,32 @@ claude mcp add nirmaanco-video-studio -- npx tsx /absolute/path/to/nirmaanco-vid
 | `generate_script` | 5-beat script + hook rating (score 0–4). Needs the user's own Anthropic key (`apiKey` arg) — BYOAI, never stored. |
 | `list_themes` | The 6 cartoon themes. |
 | `start_render` | Render 1080×1920 MP4. Returns a jobId; poll `get_job_status`. |
+| `preview_frames` | Render the 2–3 review frames (JPEGs) for a script + theme, before the full render. Fails fast where the server cannot render. |
 | `get_job_status` | Job status + progress. |
 | `get_download_url` | MP4 link when the job is ready. |
+| `publish_instagram` | Publish the Reel NOW via Zernio. Requires `approved: true` — only after the user reviewed the video and said to publish it. |
 | `schedule_instagram` | Schedule the Reel via Zernio. Requires `approved: true` — only after the user reviewed the video and said to schedule it. |
 | `list_scheduled_posts` | Scheduled posts + status. |
+
+## Auth — API keys (OAuth is the follow-up)
+
+The hosted server accepts an optional API key per customer:
+
+- Set `MCP_API_KEYS` in env to a comma-separated list of keys (one per
+  customer, e.g. `MCP_API_KEYS=key-aaa,key-bbb`). Every MCP request must
+  then send `Authorization: Bearer <key>`. A wrong or missing key gets
+  HTTP 401.
+- With no keys configured the endpoint is open (dev mode). **Set keys in
+  production before enabling Instagram publishing** — without auth, anyone
+  who finds the URL could call `publish_instagram` / `schedule_instagram`
+  with `approved=true` and post using the server's Zernio key.
+- On Vercel: Project → Settings → Environment Variables → add
+  `MCP_API_KEYS`, then redeploy. Never put keys in the repo.
+- Claude Code passes the header with `--header "Authorization: Bearer
+  <key>"` on `claude mcp add --transport http`. For ChatGPT, pick OAuth
+  or no authentication when adding the server; API-key headers are not
+  supported there, so key auth applies to Claude Code / Muse clients.
+- OAuth (proper per-user login) is the follow-up step — not shipped yet.
 
 ## Keys and approval
 

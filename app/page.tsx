@@ -553,8 +553,9 @@ export default function StudioPage() {
         </div>
         <p className="mt-2 max-w-2xl text-sm text-paper/80">
           Drive the whole studio from Claude Code, Muse or ChatGPT — list
-          niches, suggest questions, generate a script, render, schedule to
-          Instagram. No install needed for the hosted server.
+          niches, suggest questions, generate a script, preview frames, render,
+          publish or schedule to Instagram. No install needed for the hosted
+          server.
         </p>
         <div className="mt-4 space-y-3">
           <div className="rounded-2xl border border-paper/20 p-3">
@@ -575,6 +576,22 @@ export default function StudioPage() {
           </div>
           <div className="rounded-2xl border border-paper/20 p-3">
             <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-bold">ChatGPT — Plugins, paste the server URL</p>
+              <CopyBtn text={MCP_HTTP_URL} label="MCP server URL" />
+            </div>
+            <code className="mt-1 block overflow-x-auto font-mono text-xs text-amber">
+              {MCP_HTTP_URL}
+            </code>
+            <p className="mt-2 text-xs text-paper/60">
+              ChatGPT web: Plugins → + → Add custom MCP server, paste the URL
+              above. Remote servers only, web only. Full write tools need a
+              Business / Enterprise / Edu plan — Pro gets read/fetch only
+              (browse and generate, no render or publish). Free, Go and Plus
+              cannot add custom servers.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-paper/20 p-3">
+            <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-bold">Local stdio — for real rendering over MCP</p>
               <CopyBtn text={MCP_CLAUDE_CODE_LOCAL} label="Claude Code local command" />
             </div>
@@ -582,8 +599,11 @@ export default function StudioPage() {
               {MCP_CLAUDE_CODE_LOCAL}
             </code>
             <p className="mt-2 text-xs text-paper/60">
-              ChatGPT: MCP works in developer mode / ChatGPT apps only — there
-              is no paste-a-URL path in ChatGPT today. Full setup doc:{" "}
+              If the owner enabled API-key auth, Claude Code clients add{" "}
+              <code className="font-mono text-amber">
+                --header &quot;Authorization: Bearer &lt;your-key&gt;&quot;
+              </code>{" "}
+              to the hosted command. Full setup doc:{" "}
               <a
                 className="font-bold text-amber underline"
                 href="https://github.com/kaprafoods-sketch/nirmaanco-video-studio/blob/master/docs/mcp-setup.md"

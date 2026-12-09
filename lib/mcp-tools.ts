@@ -16,6 +16,13 @@ import { validateScript, type Script } from "./script";
 import { generateScriptWithClaude } from "./claude";
 import { getJob, publicJob } from "./jobs";
 import { startRenderJob } from "./render-job";
+import {
+  renderStillFrame,
+  reviewFrames,
+  defaultStillPath,
+  renderCapability,
+  RenderError,
+} from "./render";
 import { getSocialProvider, SocialError } from "./social";
 import { addScheduled, listScheduled } from "./schedule-store";
 
@@ -40,7 +47,7 @@ const scriptSchema = z.object({
 export function createStudioServer(): McpServer {
   const server = new McpServer({
     name: "nirmaanco-video-studio",
-    version: "0.2.0",
+    version: "0.3.0",
   });
 
   server.tool(
@@ -153,6 +160,95 @@ export function createStudioServer(): McpServer {
         jobId,
         downloadUrl: `/api/jobs/${jobId}/download`,
         note: "Same origin as the MCP server URL. 1080×1920 MP4, no audio.",
+      });
+    }
+  );
+
+  server.tool(
+    "preview_frames",
+    "Render the 2–3 review frames for a 5-beat script + theme (frame 1, mid-hook 1.5s, answer beat 13s) as JPEGs, so the user can check the look before rendering the full video. Returns same-origin URLs. On a server that cannot render (e.g. Vercel serverless: no Chrome, no Lambda) this fails fast with the local render command instead of hanging. Frames live in one server process — on serverless they may not persist between requests.",
+    {
+      script: scriptSchema.describe("The 5-beat script object from generate_script."),
+      themeId: z.string().describe("One of the theme ids from list_themes."),
+      duration: z.number().int().optional().describe("19, 30 or 45. Default 30."),
+    },
+    async ({ script, themeId, duration }) => {
+      const checked = validateScript(script as unknown);
+      if (!checked.ok) throw new Error(checked.error);
+      const theme = getTheme(themeId);
+      if (!theme) throw new Error(`Unknown theme "${themeId}". Call list_themes first.`);
+      const dur = duration ?? 30;
+      const cap = await renderCapability();
+      if (cap.mode === "none") {
+        throw new Error(
+          "This server cannot render preview frames — no Chrome here, and no Remotion Lambda function is configured.\n" +
+            "Preview frames render locally:\n" +
+            "  npm run dev   (then open the Review step — stills render on your machine)\n" +
+            "Or set up Remotion Lambda: npm run lambda:deploy — see README."
+        );
+      }
+      const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const frames = reviewFrames(dur);
+      const stills = [];
+      for (let i = 0; i < frames.length; i++) {
+        const outPath = defaultStillPath(id, i);
+        try {
+          await renderStillFrame({
+            script: checked.script,
+            theme,
+            frame: frames[i].frame,
+            duration: dur,
+            outPath,
+          });
+        } catch (e) {
+          if (e instanceof RenderError) {
+            throw new Error(`${e.message}\n${e.hint ?? ""}`);
+          }
+          throw e;
+        }
+        stills.push({ ...frames[i], url: `/api/stills/${id}/${i}` });
+      }
+      return text({
+        stills,
+        note: "Same origin as the MCP server URL. Stills only — not a video render.",
+      });
+    }
+  );
+
+  server.tool(
+    "publish_instagram",
+    "Publish a rendered video as an Instagram Reel NOW via the configured third-party provider (Zernio — free tier, first 2 accounts free). APPROVAL GATE: pass approved=true ONLY after the user has reviewed the video and explicitly said to publish it. Without approved=true this refuses. To schedule for later instead, use schedule_instagram.",
+    {
+      videoUrl: z.string().describe("Public https URL of the rendered MP4 — the provider fetches it."),
+      caption: z.string().describe("Reel caption (hashtags inline)."),
+      accountId: z.string().describe("Connected Instagram account id (from the connect flow)."),
+      approved: z.boolean().describe("Must be true — the user reviewed the video and approved this publish."),
+    },
+    async ({ videoUrl, caption, accountId, approved }) => {
+      if (approved !== true) {
+        throw new Error(
+          "Refused: approved is not true. Publishing posts to Instagram — only publish a video the user has reviewed and explicitly approved."
+        );
+      }
+      let result;
+      try {
+        result = await getSocialProvider().publishReel({
+          accountId,
+          videoUrl,
+          caption,
+          idempotencyKey: `mcp-publish-${accountId}-${Date.now()}`,
+        });
+      } catch (e) {
+        if (e instanceof SocialError) {
+          throw new Error(`${e.message}${e.hint ? `\n${e.hint}` : ""}`);
+        }
+        throw e;
+      }
+      return text({
+        postId: result.postId,
+        status: result.status,
+        platformPostUrl: result.platformPostUrl,
+        note: "Published now.",
       });
     }
   );
