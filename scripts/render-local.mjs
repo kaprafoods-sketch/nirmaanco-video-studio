@@ -91,7 +91,7 @@ console.log(`Chrome: ${chrome}`);
 console.log(`Theme: ${theme.name} | Duration: ${duration}s | Out: ${out}`);
 
 const { bundle } = await import("@remotion/bundler");
-const { renderMedia } = await import("@remotion/renderer");
+const { renderMedia, selectComposition } = await import("@remotion/renderer");
 
 console.log("Bundling Remotion site…");
 const serveUrl = await bundle({
@@ -101,14 +101,25 @@ const serveUrl = await bundle({
 });
 
 fs.mkdirSync(path.dirname(out), { recursive: true });
+console.log("Resolving composition…");
+const composition = await selectComposition({
+  serveUrl,
+  id: "CartoonShort",
+  inputProps: { script, theme, duration },
+});
 console.log("Rendering frames…");
 await renderMedia({
-  composition: "CartoonShort",
+  composition,
   serveUrl,
   codec: "h264",
   outputLocation: out,
   inputProps: { script, theme, duration },
-  chromiumOptions: { executablePath: chrome },
+  // NOTE: pass the Chrome path as top-level `browserExecutable`. The older
+  // `chromiumOptions.executablePath` form is ignored by renderMedia() when
+  // the composition is given as a string id, and Remotion then spins
+  // forever trying to resolve/download a browser instead of rendering
+  // (observed 2026-12-09: 8+ min at 98% CPU, no Chrome process, no frames).
+  browserExecutable: chrome,
   onProgress: ({ progress }) => {
     process.stdout.write(`\r${Math.round(progress * 100)}%`);
   },
