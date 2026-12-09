@@ -23,7 +23,7 @@
 //     theme and duration — no keys, no personal data. MP4s are public
 //     download links by design.
 
-import { put } from "@vercel/blob";
+import { put, get } from "@vercel/blob";
 import type { Job } from "./jobs";
 
 /** Public base URL of the Blob store, e.g. https://store_xxx.public.blob.vercel-storage.com */
@@ -65,38 +65,43 @@ export async function putBlobJob(job: BlobJob): Promise<void> {
   });
 }
 
-/** Read one job record via its public URL. Simple op (cache miss). */
-export async function getBlobJob(id: string): Promise<BlobJob | null> {
+/**
+ * Read one job record straight from origin storage.
+ *
+ * Plain public-URL fetches are CDN-cached (the edge ignores `?v=` cache
+ * busting and honours the blob's Cache-Control, which defaulted to a
+ * month). That made claim/complete read stale state — e.g. complete saw
+ * the pre-claim "queued" and refused real work with a 409 (2026-12-09).
+ * `get()` with `?cache=0` + auth fetches from origin, guaranteeing the
+ * latest content. Simple op.
+ */
+async function readBlobJson<T>(pathname: string): Promise<T | null> {
   if (!BLOB_PUBLIC_URL) return null;
   try {
-    // Cache-busting query: the CDN caches plain GETs, and a job's status
-    // changes (queued → rendering → ready). Without this the claim and
-    // complete steps read stale state and refuse real work (observed
-    // 2026-12-09: complete got 409 because it read the pre-claim "queued").
-    const res = await fetch(`${jobUrl(id)}?v=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) return null;
-    return (await res.json()) as BlobJob;
+    const result = await get(`${BLOB_PUBLIC_URL}/${pathname}?cache=0`, {
+      access: "public",
+      useCache: false,
+    });
+    if (!result || !result.stream) return null;
+    return JSON.parse(await new Response(result.stream).text()) as T;
   } catch {
     return null;
   }
 }
 
+/** Read one job record via its public URL. Simple op (cache miss). */
+export async function getBlobJob(id: string): Promise<BlobJob | null> {
+  return readBlobJson<BlobJob>(jobPath(id));
+}
+
 /** The pending-job index the worker polls. Simple op (cache miss). */
 export async function readQueue(): Promise<{ pending: string[]; updatedAt: number }> {
-  if (!BLOB_PUBLIC_URL) return { pending: [], updatedAt: 0 };
-  try {
-    const res = await fetch(`${BLOB_PUBLIC_URL}/${QUEUE_PATH}?v=${Date.now()}`, {
-      cache: "no-store",
-    });
-    if (!res.ok) return { pending: [], updatedAt: 0 };
-    const q = (await res.json()) as { pending?: unknown; updatedAt?: unknown };
-    const pending = Array.isArray(q.pending)
-      ? q.pending.filter((x): x is string => typeof x === "string")
-      : [];
-    return { pending, updatedAt: typeof q.updatedAt === "number" ? q.updatedAt : 0 };
-  } catch {
-    return { pending: [], updatedAt: 0 };
-  }
+  const q = await readBlobJson<{ pending?: unknown; updatedAt?: unknown }>(QUEUE_PATH);
+  if (!q) return { pending: [], updatedAt: 0 };
+  const pending = Array.isArray(q.pending)
+    ? q.pending.filter((x): x is string => typeof x === "string")
+    : [];
+  return { pending, updatedAt: typeof q.updatedAt === "number" ? q.updatedAt : 0 };
 }
 
 async function writeQueue(pending: string[]): Promise<void> {
