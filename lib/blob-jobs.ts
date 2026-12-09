@@ -57,6 +57,11 @@ export async function putBlobJob(job: BlobJob): Promise<void> {
     contentType: "application/json",
     addRandomSuffix: false,
     allowOverwrite: true,
+    // Job state changes (queued → rendering → ready). The Blob CDN caches
+    // plain GETs for up to a month by default, so cap it at 60s — otherwise
+    // a status poll can read a stale state forever. Server-side reads also
+    // cache-bust (see getBlobJob); this covers everyone else.
+    cacheControlMaxAge: 60,
   });
 }
 
@@ -64,7 +69,11 @@ export async function putBlobJob(job: BlobJob): Promise<void> {
 export async function getBlobJob(id: string): Promise<BlobJob | null> {
   if (!BLOB_PUBLIC_URL) return null;
   try {
-    const res = await fetch(jobUrl(id), { cache: "no-store" });
+    // Cache-busting query: the CDN caches plain GETs, and a job's status
+    // changes (queued → rendering → ready). Without this the claim and
+    // complete steps read stale state and refuse real work (observed
+    // 2026-12-09: complete got 409 because it read the pre-claim "queued").
+    const res = await fetch(`${jobUrl(id)}?v=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) return null;
     return (await res.json()) as BlobJob;
   } catch {
@@ -96,6 +105,7 @@ async function writeQueue(pending: string[]): Promise<void> {
     contentType: "application/json",
     addRandomSuffix: false,
     allowOverwrite: true,
+    cacheControlMaxAge: 60, // same staleness reason as putBlobJob
   });
 }
 
