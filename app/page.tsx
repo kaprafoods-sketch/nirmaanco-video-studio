@@ -67,6 +67,7 @@ export default function StudioPage() {
   const [themeId, setThemeId] = useState("flat-2d");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [renderHint, setRenderHint] = useState("");
   const [jobId, setJobId] = useState("");
   const [job, setJob] = useState<JobState | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -152,6 +153,7 @@ export default function StudioPage() {
     if (!script) return;
     setBusy(true);
     setError("");
+    setRenderHint("");
     try {
       const res = await fetch("/api/render", {
         method: "POST",
@@ -159,7 +161,13 @@ export default function StudioPage() {
         body: JSON.stringify({ script, themeId, duration }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not start the render.");
+      if (!res.ok) {
+        // 501 on serverless: this server cannot render — show the honest
+        // error + the local command right here, no hanging job.
+        setError(data.error ?? "Could not start the render.");
+        if (data.hint) setRenderHint(data.hint as string);
+        return;
+      }
       setJobId(data.jobId as string);
       setJob({ status: "queued", progress: 0, message: "Render queued." });
       setStep(4);
@@ -169,6 +177,23 @@ export default function StudioPage() {
         setElapsed(Math.round((Date.now() - started) / 1000));
         try {
           const r = await fetch(`/api/jobs/${data.jobId}`);
+          if (r.status === 404) {
+            // Serverless deployments do not share the in-memory job store,
+            // so the job is unreachable — say so instead of polling forever.
+            if (pollRef.current) clearInterval(pollRef.current);
+            setJob({
+              status: "failed",
+              progress: 0,
+              message: "Render status is not available on this deployment.",
+              error: "Serverless functions do not share job state, so this render cannot be tracked here.",
+              hint:
+                "Render locally instead:\n" +
+                "  git clone https://github.com/kaprafoods-sketch/nirmaanco-video-studio\n" +
+                "  npm install && npm run render -- --script <your-script.json> --theme <theme-id> --out out/video.mp4\n" +
+                "Or set up Remotion Lambda (needs your AWS account): npm run lambda:deploy — see README.",
+            });
+            return;
+          }
           const j = (await r.json()) as JobState;
           setJob(j);
           if (j.status === "ready" || j.status === "failed") {
@@ -192,6 +217,7 @@ export default function StudioPage() {
     setJob(null);
     setJobId("");
     setError("");
+    setRenderHint("");
     setElapsed(0);
   }
 
@@ -583,6 +609,11 @@ export default function StudioPage() {
           </p>
           {error && (
             <p className="mt-6 rounded-2xl bg-ember/10 p-4 font-semibold text-ember">{error}</p>
+          )}
+          {renderHint && (
+            <pre className="mt-4 overflow-x-auto whitespace-pre-wrap rounded-2xl bg-ink p-4 font-mono text-sm text-paper">
+              {renderHint}
+            </pre>
           )}
         </section>
       )}

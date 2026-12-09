@@ -118,9 +118,11 @@ function limit, and a 30s 1080×1920 render takes 1–3 minutes. The deployed
 app therefore:
 
 - runs script generation, editing and theme picking fully (those work live);
-- attempts the render, and when the server cannot do it, **fails fast** with
-  a clear message + the exact local command — it never hangs, never claims
-  a render worked when it did not.
+- refuses a render up front with HTTP 501 + the exact local command when
+  the server has no Chrome and no Lambda function — it never creates a job
+  that could hang, and never claims a render worked when it did not.
+  (Serverless invocations also do not share the in-memory job store, so a
+  job created in one request could not be polled by the next.)
 
 Real render paths:
 

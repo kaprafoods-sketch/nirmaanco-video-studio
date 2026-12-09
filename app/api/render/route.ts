@@ -6,6 +6,13 @@ import { renderToFile, renderCapability, defaultOutPath, RenderError } from "@/l
 
 export const runtime = "nodejs";
 
+/** Shown when this server cannot render at all (e.g. Vercel serverless). */
+const CANNOT_RENDER_HINT =
+  "Render locally instead:\n" +
+  "  git clone https://github.com/kaprafoods-sketch/nirmaanco-video-studio\n" +
+  "  npm install && npm run render -- --script <your-script.json> --theme <theme-id> --out out/video.mp4\n" +
+  "Or set up Remotion Lambda (needs your AWS account): npm run lambda:deploy — see README.";
+
 /**
  * POST /api/render
  * Body: { script, themeId, duration }
@@ -13,9 +20,11 @@ export const runtime = "nodejs";
  * the background; the browser polls GET /api/jobs/[id].
  *
  * Honest limits: on Vercel serverless there is no Chrome and the function
- * limit is 10s, so the job fails FAST with a clear message + the local
- * render command, instead of hanging. On a machine with Chrome (local dev)
- * it renders for real. With a Lambda function configured it renders via AWS.
+ * limit is 10s, so the route refuses FAST (501 + the local command) instead
+ * of creating a job that can never complete or be polled — serverless
+ * invocations do not share the in-memory job store. On a machine with
+ * Chrome (local dev) it renders for real. With a Lambda function configured
+ * it renders via AWS.
  */
 export async function POST(req: Request) {
   let body: { script?: unknown; themeId?: unknown; duration?: unknown };
@@ -37,6 +46,21 @@ export async function POST(req: Request) {
     typeof body.duration === "number" && [19, 30, 45].includes(body.duration)
       ? body.duration
       : 30;
+
+  // Fail FAST when this server cannot render at all. Do not create a job:
+  // on serverless the job would be invisible to later polls (no shared
+  // job store) and could never complete (no Chrome, 10s limit).
+  const cap = await renderCapability();
+  if (cap.mode === "none") {
+    return NextResponse.json(
+      {
+        error:
+          "This server cannot render video — no Chrome/Chromium executable here, and no Remotion Lambda function is configured.",
+        hint: CANNOT_RENDER_HINT,
+      },
+      { status: 501 }
+    );
+  }
 
   const job = createJob(checked.script, theme, duration);
 
