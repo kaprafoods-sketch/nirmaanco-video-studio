@@ -11,7 +11,7 @@ in-app, the same rule as Nirmaanco production.
 End users need **nothing installed** — everything runs in the browser plus our
 server. No npm, no Node on their machine.
 
-- Live: _URL added after first deploy — see below_
+- Live: https://nirmaanco-video-studio.vercel.app
 - Repo: https://github.com/kaprafoods-sketch/nirmaanco-video-studio
 
 ## The flow (fixed order — do not reorder)
