@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.vercel/
+render-output/
+out-*.mp4
+*.mp4
+.env
+.env.local
+.env*.local
+.DS_Store
