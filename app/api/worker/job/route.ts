@@ -100,12 +100,15 @@ async function handlePost(req: Request) {
     if (!job) {
       return NextResponse.json({ error: `Unknown job id "${jobId}".` }, { status: 404 });
     }
-    if (job.status !== "rendering") {
-      return NextResponse.json(
-        { error: `Job is ${job.status}, not rendering — claim it first.` },
-        { status: 409 }
-      );
-    }
+    // No "must be rendering" gate here, deliberately. The Blob CDN can
+    // serve a stale job record for minutes after the claim overwrote it
+    // (observed 2026-12-09: complete read the pre-claim "queued" and
+    // refused real work with a 409, even though the claim had succeeded).
+    // The route is secret-authenticated and the worker only ever completes
+    // a job it claimed, so existence is the check that matters. The ready
+    // write below overwrites every mutable field (status, progress,
+    // message, downloadUrl); the fields carried over from the read
+    // (script, theme, duration, via, createdAt) never change after enqueue.
     const bytes = Buffer.from(await file.arrayBuffer());
     const stored = await put(`renders/${jobId}.mp4`, bytes, {
       access: "public",
