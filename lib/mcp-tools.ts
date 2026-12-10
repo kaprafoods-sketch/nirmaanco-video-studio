@@ -4,16 +4,16 @@
 // Both build the same McpServer from createStudioServer() here, so the
 // tool list can never drift between transports.
 //
-// Scope: studio-internal only, same as the web UI. No publishing, no
-// scheduling, no posting happens without the caller's explicit approval:
-// schedule_instagram requires approved=true, and refuses otherwise.
+// Scope: studio-internal only, same as the web UI. The server never
+// publishes, schedules, or posts anything — it only makes scripts, preview
+// frames, and renders. The customer posts the finished MP4 themselves.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { NICHE_NAMES, NICHES, suggestQuestions } from "./niches";
 import { THEMES, getTheme } from "./themes";
 import { validateScript, type Script } from "./script";
-import { generateScriptWithClaude } from "./claude";
+import { generateScript } from "./generate";
 import { getJob, publicJob } from "./jobs";
 import { getBlobJob } from "./blob-jobs";
 import { startRenderJob } from "./render-job";
@@ -24,8 +24,6 @@ import {
   renderCapability,
   RenderError,
 } from "./render";
-import { getSocialProvider, SocialError } from "./social";
-import { addScheduled, listScheduled } from "./schedule-store";
 
 const text = (obj: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(obj, null, 2) }],
@@ -48,7 +46,7 @@ const scriptSchema = z.object({
 export function createStudioServer(): McpServer {
   const server = new McpServer({
     name: "nirmaanco-video-studio",
-    version: "0.3.0",
+    version: "0.4.0",
   });
 
   server.tool(
@@ -75,19 +73,19 @@ export function createStudioServer(): McpServer {
 
   server.tool(
     "generate_script",
-    "Generate a 5-beat cartoon-short script (Opening / Build / Reaction / Answer / End) for one question. The Opening hook follows the viral-hooks rules (Four Hook Killers, under 10 words, you/your framing, A-vs-B contrast) and the response includes a hook rating (score 0–4, good/bad verdict). BYOAI: pass the user's own Anthropic API key; it is used for this one call only and never stored. Without a key the call fails — suggest pasting a script instead.",
+    "Generate a 5-beat cartoon-short script (Opening / Build / Reaction / Answer / End) for one question. The Opening hook follows the viral-hooks rules (Four Hook Killers, under 10 words, you/your framing, A-vs-B contrast) and the response includes a hook rating (score 0–4, good/bad verdict). No key needed — the server generates with its own key. You may still pass your own Anthropic API key (apiKey) to use Claude instead.",
     {
       question: z.string().describe("The one question the video answers."),
       duration: z.number().int().optional().describe("19, 30 or 45 seconds. Default 30."),
-      apiKey: z.string().optional().describe("The user's own Anthropic API key (sk-ant-…)."),
+      apiKey: z.string().optional().describe("Optional: your own Anthropic API key (sk-ant-…) to generate with Claude instead of the server default."),
     },
     async ({ question, duration, apiKey }) => {
-      const { script, hookRating } = await generateScriptWithClaude({
+      const { script, hookRating, provider } = await generateScript({
         question,
         duration: duration ?? 30,
         apiKey,
       });
-      return text({ script, hookRating });
+      return text({ script, hookRating, provider });
     }
   );
 
@@ -227,120 +225,6 @@ export function createStudioServer(): McpServer {
       return text({
         stills,
         note: "Same origin as the MCP server URL. Stills only — not a video render.",
-      });
-    }
-  );
-
-  server.tool(
-    "publish_instagram",
-    "Publish a rendered video as an Instagram Reel NOW via the configured third-party provider (Zernio — free tier, first 2 accounts free). APPROVAL GATE: pass approved=true ONLY after the user has reviewed the video and explicitly said to publish it. Without approved=true this refuses. To schedule for later instead, use schedule_instagram.",
-    {
-      videoUrl: z.string().describe("Public https URL of the rendered MP4 — the provider fetches it."),
-      caption: z.string().describe("Reel caption (hashtags inline)."),
-      accountId: z.string().describe("Connected Instagram account id (from the connect flow)."),
-      approved: z.boolean().describe("Must be true — the user reviewed the video and approved this publish."),
-    },
-    async ({ videoUrl, caption, accountId, approved }) => {
-      if (approved !== true) {
-        throw new Error(
-          "Refused: approved is not true. Publishing posts to Instagram — only publish a video the user has reviewed and explicitly approved."
-        );
-      }
-      let result;
-      try {
-        result = await getSocialProvider().publishReel({
-          accountId,
-          videoUrl,
-          caption,
-          idempotencyKey: `mcp-publish-${accountId}-${Date.now()}`,
-        });
-      } catch (e) {
-        if (e instanceof SocialError) {
-          throw new Error(`${e.message}${e.hint ? `\n${e.hint}` : ""}`);
-        }
-        throw e;
-      }
-      return text({
-        postId: result.postId,
-        status: result.status,
-        platformPostUrl: result.platformPostUrl,
-        note: "Published now.",
-      });
-    }
-  );
-
-  server.tool(
-    "schedule_instagram",
-    "Schedule a rendered video as an Instagram Reel via the configured third-party provider (Zernio — free tier, first 2 accounts free). The provider publishes it at the due time. APPROVAL GATE: pass approved=true ONLY after the user has reviewed the video and explicitly said to schedule it. Without approved=true this refuses.",
-    {
-      videoUrl: z.string().describe("Public https URL of the rendered MP4 — the provider fetches it."),
-      caption: z.string().describe("Reel caption (hashtags inline)."),
-      accountId: z.string().describe("Connected Instagram account id (from the connect flow)."),
-      profileId: z.string().describe("Zernio profile id for the end user."),
-      scheduledFor: z.string().describe("ISO 8601 date-time, e.g. 2026-12-10T09:00:00+05:30."),
-      timezone: z.string().optional().describe("IANA timezone, e.g. Asia/Kolkata. Default UTC."),
-      approved: z.boolean().describe("Must be true — the user reviewed the video and approved this schedule."),
-    },
-    async ({ videoUrl, caption, accountId, profileId, scheduledFor, timezone, approved }) => {
-      if (approved !== true) {
-        throw new Error(
-          "Refused: approved is not true. Scheduling publishes to Instagram — only schedule a video the user has reviewed and explicitly approved."
-        );
-      }
-      let result;
-      try {
-        result = await getSocialProvider().publishReel({
-          accountId,
-          videoUrl,
-          caption,
-          scheduledFor,
-          timezone: timezone ?? "UTC",
-          idempotencyKey: `mcp-${accountId}-${Date.now()}`,
-        });
-      } catch (e) {
-        if (e instanceof SocialError) {
-          throw new Error(`${e.message}${e.hint ? `\n${e.hint}` : ""}`);
-        }
-        throw e;
-      }
-      const record = await addScheduled({
-        profileId,
-        accountId,
-        videoUrl,
-        caption,
-        scheduledFor,
-        timezone: timezone ?? "UTC",
-        zernioPostId: result.postId,
-        platformPostUrl: result.platformPostUrl,
-      });
-      return text({
-        scheduleId: record.id,
-        providerPostId: result.postId,
-        status: result.status,
-        platformPostUrl: result.platformPostUrl,
-        scheduledFor,
-        note: "The provider publishes at the due time. list_scheduled_posts shows it until then.",
-      });
-    }
-  );
-
-  server.tool(
-    "list_scheduled_posts",
-    "List scheduled Instagram posts (the app's own record: caption, due time, status, live URL when published).",
-    { profileId: z.string().optional() },
-    async ({ profileId }) => {
-      const rows = await listScheduled(profileId);
-      return text({
-        scheduled: rows.map((r) => ({
-          id: r.id,
-          caption: r.caption,
-          scheduledFor: r.scheduledFor,
-          timezone: r.timezone,
-          status: r.status,
-          providerPostId: r.zernioPostId,
-          platformPostUrl: r.platformPostUrl,
-          approvedAt: r.approvedAt,
-        })),
       });
     }
   );

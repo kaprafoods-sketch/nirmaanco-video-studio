@@ -12,7 +12,7 @@
     "react-dom": "^19.0.0",
     "remotion": "^4.0.0"
   },
-  "description": "Nirmaanco Video Studio — BYOAI cartoon-short video generator (Claude API + Remotion). End users need nothing installed.",
+  "description": "Nirmaanco Video Studio — cartoon-short video generator (server key + Remotion). End users need nothing installed.",
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",

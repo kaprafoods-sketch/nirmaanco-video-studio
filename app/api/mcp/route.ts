@@ -9,11 +9,9 @@ export const runtime = "nodejs";
  *
  * Set MCP_API_KEYS in env to a comma-separated list of per-customer keys
  * to require `Authorization: Bearer <key>` on every MCP request. With no
- * keys configured the endpoint is open (dev mode) — set keys in production
- * before enabling anything that publishes (see ZERNIO_API_KEY): without
- * auth, anyone who finds the URL could call schedule_instagram /
- * publish_instagram with approved=true. OAuth is the follow-up step; see
- * docs/mcp-setup.md.
+ * keys configured the endpoint is open (dev mode) — set keys in production:
+ * without auth, anyone who finds the URL can call the studio's tools.
+ * OAuth is the follow-up step; see docs/mcp-setup.md.
  */
 function checkMcpAuth(req: Request): NextResponse | null {
   const keys = (process.env.MCP_API_KEYS || "")

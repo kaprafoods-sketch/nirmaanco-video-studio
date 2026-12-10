@@ -15,11 +15,7 @@ import { NICHES, suggestQuestions } from "@/lib/niches";
 import { auditHookFull, type HookRating } from "@/lib/hook-prompt";
 
 const DURATIONS = [19, 30, 45];
-const KEY_STORAGE = "nvs-anthropic-key";
 const MCP_KEY_STORAGE = "nvs-mcp-key";
-const ZERNIO_PROFILE = "nvs-zernio-profile";
-const ZERNIO_ACCOUNT = "nvs-zernio-account";
-const ZERNIO_USERNAME = "nvs-zernio-username";
 
 const MCP_HTTP_URL = "https://nirmaanco-video-studio.vercel.app/api/mcp";
 const MCP_CONNECT_SCRIPT_URL =
@@ -45,7 +41,7 @@ function mcpConfigJson(key: string) {
 }`;
 }
 
-type Step = 1 | 2 | 3 | 4 | 5 | 6;
+type Step = 1 | 2 | 3 | 4 | 5;
 
 interface JobState {
   status: string;
@@ -61,26 +57,6 @@ interface Still {
   frame: number;
   atSeconds: number;
   url: string;
-}
-
-interface ScheduledRow {
-  id: string;
-  caption: string;
-  scheduledFor: string;
-  timezone: string;
-  status: string;
-  providerPostId?: string;
-  platformPostUrl?: string;
-  approvedAt: string;
-  error?: string;
-}
-
-interface SocialComment {
-  id: string;
-  author?: string;
-  text: string;
-  createdAt?: string;
-  canReply?: boolean;
 }
 
 function CopyBtn({ text, label }: { text: string; label: string }) {
@@ -110,7 +86,6 @@ export default function StudioPage() {
   const [niche, setNiche] = useState("Science");
   const [suggestOffset, setSuggestOffset] = useState(0);
   const [duration, setDuration] = useState(30);
-  const [apiKey, setApiKey] = useState("");
   // MCP Connect panel — key lives only in this browser (localStorage)
   const [mcpKey, setMcpKey] = useState("");
   const [mcpKeyShown, setMcpKeyShown] = useState(false);
@@ -135,57 +110,13 @@ export default function StudioPage() {
   const [stillsError, setStillsError] = useState("");
   const [stillsHint, setStillsHint] = useState("");
 
-  // Publish (step 6) — Zernio via /api/social/*
-  const [zProfileId, setZProfileId] = useState("");
-  const [zAccountId, setZAccountId] = useState("");
-  const [zUsername, setZUsername] = useState("");
-  const [connectBusy, setConnectBusy] = useState(false);
-  const [videoUrl, setVideoUrl] = useState("");
+  // Caption for the finished video — the customer copies it with the MP4
+  // and posts manually. No Instagram automation in this app.
   const [caption, setCaption] = useState("");
-  const [scheduleAt, setScheduleAt] = useState("");
-  const [publishBusy, setPublishBusy] = useState(false);
-  const [publishMsg, setPublishMsg] = useState("");
-  const [scheduled, setScheduled] = useState<ScheduledRow[]>([]);
-  const [commentPostId, setCommentPostId] = useState("");
-  const [comments, setComments] = useState<SocialComment[]>([]);
-  const [commentsBusy, setCommentsBusy] = useState(false);
-  const [replyText, setReplyText] = useState("");
-  const [replyTo, setReplyTo] = useState("");
-  const [socialError, setSocialError] = useState("");
 
   useEffect(() => {
     try {
-      setApiKey(localStorage.getItem(KEY_STORAGE) ?? "");
       setMcpKey(localStorage.getItem(MCP_KEY_STORAGE) ?? "");
-      setZProfileId(localStorage.getItem(ZERNIO_PROFILE) ?? "");
-      setZAccountId(localStorage.getItem(ZERNIO_ACCOUNT) ?? "");
-      setZUsername(localStorage.getItem(ZERNIO_USERNAME) ?? "");
-      // Instagram connect callback lands back here with ?instagram=connected
-      const qs = new URLSearchParams(window.location.search);
-      if (qs.get("instagram") === "connected") {
-        const p = qs.get("profileId") ?? "";
-        const a = qs.get("accountId") ?? "";
-        const u = qs.get("username") ?? "";
-        if (p) {
-          localStorage.setItem(ZERNIO_PROFILE, p);
-          setZProfileId(p);
-        }
-        if (a) {
-          localStorage.setItem(ZERNIO_ACCOUNT, a);
-          setZAccountId(a);
-        }
-        if (u) {
-          localStorage.setItem(ZERNIO_USERNAME, u);
-          setZUsername(u);
-        }
-        setPublishMsg(
-          u ? `Instagram connected as @${u}.` : "Instagram connected."
-        );
-        window.history.replaceState({}, "", window.location.pathname);
-      } else if (qs.get("instagram") === "failed") {
-        setSocialError("Instagram connect did not complete. Try again from step 6.");
-        window.history.replaceState({}, "", window.location.pathname);
-      }
     } catch {
       // private mode — nothing persists, the app still works
     }
@@ -193,16 +124,6 @@ export default function StudioPage() {
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, []);
-
-  function saveKey(value: string) {
-    setApiKey(value);
-    try {
-      if (value.trim()) localStorage.setItem(KEY_STORAGE, value.trim());
-      else localStorage.removeItem(KEY_STORAGE);
-    } catch {
-      // ignore
-    }
-  }
 
   // MCP key: pasted by the customer, kept only in their browser. Every
   // copy button below emits its text with this key filled in; with no key
@@ -235,7 +156,7 @@ export default function StudioPage() {
       const res = await fetch("/api/generate-script", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: question.trim(), apiKey: apiKey.trim(), duration }),
+        body: JSON.stringify({ question: question.trim(), duration }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Script generation failed.");
@@ -279,10 +200,6 @@ export default function StudioPage() {
 
   async function rewriteHook() {
     if (!script) return;
-    if (!apiKey.trim()) {
-      setError("Paste your Claude key on step 1 to rewrite the hook with Claude — or edit the Opening beat by hand.");
-      return;
-    }
     setRewriting(true);
     setError("");
     try {
@@ -292,7 +209,6 @@ export default function StudioPage() {
         body: JSON.stringify({
           hook: script.beats[0].text,
           question: script.question,
-          apiKey: apiKey.trim(),
         }),
       });
       const data = await res.json();
@@ -365,12 +281,7 @@ export default function StudioPage() {
       setJob({ status: "queued", progress: 0, message: "Render queued.", via: data.via as string | undefined });
       setStep(5);
       setElapsed(0);
-      // Prefill the publish step: download URL + caption from the script.
-      try {
-        setVideoUrl(`${window.location.origin}/api/jobs/${data.jobId as string}/download`);
-      } catch {
-        // ignore
-      }
+      // Prefill the caption for manual posting.
       setCaption(script.question);
       const started = Date.now();
       // Worker jobs take minutes (the worker polls the queue every 5 min),
@@ -422,152 +333,7 @@ export default function StudioPage() {
     setJobId("");
     setError("");
     setRenderHint("");
-    setPublishMsg("");
     setElapsed(0);
-  }
-
-  async function connectInstagram() {
-    setConnectBusy(true);
-    setSocialError("");
-    try {
-      const res = await fetch("/api/social/connect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileId: zProfileId || undefined }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Connect failed.");
-      try {
-        localStorage.setItem(ZERNIO_PROFILE, data.profileId as string);
-      } catch {
-        // ignore
-      }
-      setZProfileId(data.profileId as string);
-      window.location.href = data.authUrl as string;
-    } catch (e) {
-      setSocialError(e instanceof Error ? e.message : "Connect failed.");
-    } finally {
-      setConnectBusy(false);
-    }
-  }
-
-  async function loadScheduled() {
-    try {
-      const qs = zProfileId ? `?profileId=${encodeURIComponent(zProfileId)}` : "";
-      const res = await fetch(`/api/social/scheduled${qs}`);
-      const data = await res.json();
-      if (res.ok) setScheduled(data.scheduled as ScheduledRow[]);
-    } catch {
-      // list is best-effort; the provider dashboard is the source of truth
-    }
-  }
-
-  async function publishInstagram(schedule: boolean) {
-    if (!zAccountId || !zProfileId) {
-      setSocialError("Connect Instagram first — the button above.");
-      return;
-    }
-    if (!videoUrl.trim()) {
-      setSocialError("Paste the public video URL first (Zernio fetches the MP4 from it).");
-      return;
-    }
-    let scheduledFor: string | undefined;
-    if (schedule) {
-      if (!scheduleAt) {
-        setSocialError("Pick a date and time to schedule.");
-        return;
-      }
-      const when = new Date(scheduleAt);
-      if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now()) {
-        setSocialError("Pick a future date and time.");
-        return;
-      }
-      scheduledFor = when.toISOString();
-    }
-    setPublishBusy(true);
-    setSocialError("");
-    setPublishMsg("");
-    try {
-      const res = await fetch("/api/social/publish", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          videoUrl: videoUrl.trim(),
-          caption: caption.trim(),
-          accountId: zAccountId,
-          profileId: zProfileId,
-          scheduledFor,
-          timezone: "Asia/Kolkata",
-          jobId: jobId || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Publish failed.");
-      setPublishMsg(
-        schedule
-          ? `Scheduled for ${new Date(scheduledFor as string).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST. The provider publishes it then.`
-          : data.platformPostUrl
-            ? `Published! ${data.platformPostUrl as string}`
-            : "Published — check your Instagram."
-      );
-      if (schedule) loadScheduled();
-    } catch (e) {
-      setSocialError(e instanceof Error ? e.message : "Publish failed.");
-    } finally {
-      setPublishBusy(false);
-    }
-  }
-
-  async function loadComments() {
-    if (!zAccountId || !commentPostId.trim()) {
-      setSocialError("Enter the provider post id and connect Instagram first.");
-      return;
-    }
-    setCommentsBusy(true);
-    setSocialError("");
-    try {
-      const res = await fetch(
-        `/api/social/comments?accountId=${encodeURIComponent(zAccountId)}&postId=${encodeURIComponent(commentPostId.trim())}`
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not load comments.");
-      setComments(data.comments as SocialComment[]);
-    } catch (e) {
-      setSocialError(e instanceof Error ? e.message : "Could not load comments.");
-    } finally {
-      setCommentsBusy(false);
-    }
-  }
-
-  async function replyToComment() {
-    if (!zAccountId || !commentPostId.trim() || !replyText.trim()) {
-      setSocialError("Pick a comment and write a reply first.");
-      return;
-    }
-    setCommentsBusy(true);
-    setSocialError("");
-    try {
-      const res = await fetch("/api/social/comments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accountId: zAccountId,
-          postId: commentPostId.trim(),
-          commentId: replyTo || undefined,
-          message: replyText.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Reply failed.");
-      setReplyText("");
-      setReplyTo("");
-      setPublishMsg("Reply posted.");
-      loadComments();
-    } catch (e) {
-      setSocialError(e instanceof Error ? e.message : "Reply failed.");
-    } finally {
-      setCommentsBusy(false);
-    }
   }
 
   const opening = script?.beats[0];
@@ -897,22 +663,13 @@ export default function StudioPage() {
           </div>
 
           <div className="mt-8 grid gap-6 md:grid-cols-2">
-            {/* Path A: BYOAI generation */}
+            {/* Path A: generate the script — no key needed */}
             <div className="rounded-3xl border-2 border-ink p-6">
-              <h2 className="text-xl font-black">Generate the script with Claude</h2>
+              <h2 className="text-xl font-black">Generate the script</h2>
               <p className="mt-2 text-sm text-ink/70">
-                Paste your own Anthropic API key. It stays in <em>your</em>{" "}
-                browser (localStorage) and is sent with this one request only —
-                never stored on our server.
+                Script generation is included — no key needed. The script is
+                written for you and the Opening hook is rated on the spot.
               </p>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => saveKey(e.target.value)}
-                placeholder="sk-ant-…"
-                autoComplete="off"
-                className="mt-4 w-full rounded-xl border-2 border-ink/30 p-3 font-mono text-sm outline-none focus:border-ember"
-              />
               <button
                 onClick={generateScript}
                 disabled={busy}
@@ -921,8 +678,8 @@ export default function StudioPage() {
                 {busy ? "Writing your script…" : "Generate script →"}
               </button>
               <p className="mt-3 text-xs text-ink/50">
-                No key? Get one at console.anthropic.com — you pay Anthropic
-                directly, about ₹2 per script.
+                Prefer your own words? Paste a script instead — see the box
+                on the right.
               </p>
             </div>
 
@@ -1010,18 +767,12 @@ export default function StudioPage() {
                   </p>
                   <button
                     onClick={rewriteHook}
-                    disabled={rewriting || !apiKey.trim()}
-                    title={apiKey.trim() ? "Rewrite the hook with Claude" : "Paste a Claude key on step 1 to rewrite"}
+                    disabled={rewriting}
+                    title="Rewrite the hook"
                     className="mt-3 rounded-full bg-ink px-5 py-2 font-bold text-white hover:bg-ember disabled:opacity-40"
                   >
-                    {rewriting ? "Rewriting…" : "Rewrite hook with Claude"}
+                    {rewriting ? "Rewriting…" : "Rewrite hook"}
                   </button>
-                  {!apiKey.trim() && (
-                    <p className="mt-2 text-xs text-ink/50">
-                      No key saved — edit the Opening beat by hand below, or go
-                      back and paste a key on step 1.
-                    </p>
-                  )}
                 </div>
               )}
             </div>
@@ -1055,11 +806,11 @@ export default function StudioPage() {
             </button>
             <button
               onClick={generateScript}
-              disabled={busy || !apiKey.trim()}
-              title={apiKey.trim() ? "Regenerate with Claude" : "Paste a Claude key on step 1 to regenerate"}
+              disabled={busy}
+              title="Regenerate"
               className="rounded-full border-2 border-ink px-5 py-3 font-bold hover:border-ember hover:text-ember disabled:opacity-40"
             >
-              {busy ? "Regenerating…" : "Regenerate with Claude"}
+              {busy ? "Regenerating…" : "Regenerate"}
             </button>
             <button
               onClick={() => {
@@ -1305,19 +1056,28 @@ export default function StudioPage() {
                   >
                     Download MP4 (1080×1920)
                   </a>
-                  <button
-                    onClick={() => {
-                      setStep(6);
-                      loadScheduled();
-                    }}
-                    className="ml-3 mt-6 inline-block rounded-full bg-ember px-6 py-3 font-bold text-white hover:bg-ink"
-                  >
-                    Publish to Instagram →
-                  </button>
+                  <div className="mt-6">
+                    <label className="block text-sm font-bold">Caption — copy it with the video</label>
+                    <textarea
+                      value={caption}
+                      onChange={(e) => setCaption(e.target.value)}
+                      rows={2}
+                      placeholder="Caption with #hashtags inline"
+                      className="mt-2 w-full rounded-xl border-2 border-ink/30 p-3 text-sm outline-none focus:border-ember"
+                    />
+                    <button
+                      onClick={() => {
+                        navigator.clipboard?.writeText(caption).catch(() => {});
+                      }}
+                      className="mt-2 rounded-full border-2 border-ink px-4 py-2 text-sm font-bold hover:border-ember hover:text-ember"
+                    >
+                      Copy caption
+                    </button>
+                  </div>
                   <p className="mt-4 text-sm text-ink/60">
-                    No audio baked in — add trending audio in-app after you
-                    post. Publishing goes through Zernio (free tier, first 2
-                    accounts free) — no Meta developer app needed.
+                    Post it yourself: download the MP4, copy the caption,
+                    add trending audio in-app after you post. No automation —
+                    no Instagram connect, no Meta developer app needed.
                   </p>
                 </>
               )}
@@ -1360,195 +1120,6 @@ export default function StudioPage() {
         </section>
       )}
 
-      {/* ============ STEP 6 — publish to Instagram (Zernio) ============ */}
-      {step === 6 && (
-        <section className="mt-8">
-          <h1 className="text-4xl font-black tracking-tight">Publish to Instagram</h1>
-          <p className="mt-3 text-lg text-ink/70">
-            Post the Reel now, or schedule it — via Zernio on its free tier
-            (first 2 Instagram accounts free, no card). Nothing publishes
-            without you clicking Publish or Schedule on this screen.
-          </p>
-
-          {/* Connect */}
-          <div className="mt-6 rounded-3xl border-2 border-ink p-6">
-            <h2 className="font-black">1 · Connect Instagram</h2>
-            {zAccountId ? (
-              <p className="mt-2 text-sm text-ink/70">
-                Connected{zUsername ? ` as @${zUsername}` : ""} · account{" "}
-                <span className="font-mono text-xs">{zAccountId}</span>
-              </p>
-            ) : (
-              <p className="mt-2 text-sm text-ink/70">
-                Connect through Zernio&apos;s OAuth — no Meta developer app
-                for you or for us. Your Instagram must be a Business or
-                Creator account (Meta rule — personal accounts cannot post via
-                API).
-              </p>
-            )}
-            <button
-              onClick={connectInstagram}
-              disabled={connectBusy}
-              className="mt-4 rounded-full bg-ink px-5 py-3 font-bold text-white hover:bg-ember disabled:opacity-50"
-            >
-              {connectBusy ? "Opening Zernio…" : zAccountId ? "Reconnect Instagram" : "Connect Instagram"}
-            </button>
-          </div>
-
-          {/* Publish / schedule */}
-          <div className="mt-6 rounded-3xl border-2 border-ink p-6">
-            <h2 className="font-black">2 · Post it — now or scheduled</h2>
-            <label className="mt-4 block text-sm font-bold">Public video URL</label>
-            <input
-              value={videoUrl}
-              onChange={(e) => setVideoUrl(e.target.value)}
-              placeholder="https://…/video.mp4"
-              className="mt-2 w-full rounded-xl border-2 border-ink/30 p-3 font-mono text-sm outline-none focus:border-ember"
-            />
-            <p className="mt-2 text-xs text-ink/50">
-              Zernio fetches the MP4 from this URL, so it must be public on
-              the internet. The download link from step 5 is a public link —
-              paste it here as-is.
-            </p>
-            <label className="mt-4 block text-sm font-bold">Caption</label>
-            <textarea
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              rows={2}
-              placeholder="Caption with #hashtags inline"
-              className="mt-2 w-full rounded-xl border-2 border-ink/30 p-3 text-sm outline-none focus:border-ember"
-            />
-            <label className="mt-4 block text-sm font-bold">Schedule for (IST) — leave empty to publish now</label>
-            <input
-              type="datetime-local"
-              value={scheduleAt}
-              onChange={(e) => setScheduleAt(e.target.value)}
-              className="mt-2 w-full rounded-xl border-2 border-ink/30 p-3 text-sm outline-none focus:border-ember sm:w-auto"
-            />
-            <div className="mt-4 flex flex-wrap gap-3">
-              <button
-                onClick={() => publishInstagram(false)}
-                disabled={publishBusy || !zAccountId}
-                title={zAccountId ? "Publish the Reel now" : "Connect Instagram first"}
-                className="rounded-full bg-ink px-6 py-3 font-bold text-white hover:bg-ember disabled:opacity-40"
-              >
-                {publishBusy ? "Publishing…" : "Publish now"}
-              </button>
-              <button
-                onClick={() => publishInstagram(true)}
-                disabled={publishBusy || !zAccountId}
-                title={zAccountId ? "Schedule this Reel" : "Connect Instagram first"}
-                className="rounded-full bg-ember px-6 py-3 font-bold text-white hover:bg-ink disabled:opacity-40"
-              >
-                {publishBusy ? "Scheduling…" : "Schedule Reel"}
-              </button>
-              <button
-                onClick={loadScheduled}
-                className="rounded-full border-2 border-ink px-5 py-3 font-bold hover:border-ember hover:text-ember"
-              >
-                Refresh scheduled list
-              </button>
-            </div>
-            {publishMsg && (
-              <p className="mt-4 rounded-2xl bg-amber/20 p-4 text-sm font-semibold">{publishMsg}</p>
-            )}
-            {socialError && (
-              <p className="mt-4 rounded-2xl bg-ember/10 p-4 text-sm font-semibold text-ember">{socialError}</p>
-            )}
-
-            {scheduled.length > 0 && (
-              <div className="mt-6">
-                <h3 className="font-black">Scheduled posts</h3>
-                <ul className="mt-2 space-y-2 text-sm">
-                  {scheduled.map((s) => (
-                    <li key={s.id} className="rounded-2xl border border-ink/20 p-3">
-                      <span className="font-bold">{s.status}</span> ·{" "}
-                      {new Date(s.scheduledFor).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST ·{" "}
-                      {s.caption}{" "}
-                      {s.platformPostUrl && (
-                        <a className="font-bold text-ember underline" href={s.platformPostUrl} target="_blank" rel="noreferrer">
-                          View post
-                        </a>
-                      )}
-                      {s.error && <span className="text-ember"> · {s.error}</span>}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-
-          {/* Comments */}
-          <div className="mt-6 rounded-3xl border-2 border-ink p-6">
-            <h2 className="font-black">3 · Comments — read and reply</h2>
-            <p className="mt-2 text-sm text-ink/70">
-              Paste the provider post id of a published Reel. Comment lists
-              can lag new comments by up to ~10 minutes.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <input
-                value={commentPostId}
-                onChange={(e) => setCommentPostId(e.target.value)}
-                placeholder="Provider post id"
-                className="min-w-0 flex-1 rounded-xl border-2 border-ink/30 p-3 font-mono text-sm outline-none focus:border-ember"
-              />
-              <button
-                onClick={loadComments}
-                disabled={commentsBusy || !zAccountId}
-                className="rounded-full bg-ink px-5 py-3 font-bold text-white hover:bg-ember disabled:opacity-40"
-              >
-                {commentsBusy ? "Loading…" : "Load comments"}
-              </button>
-            </div>
-            {comments.length > 0 && (
-              <ul className="mt-4 space-y-2 text-sm">
-                {comments.map((c) => (
-                  <li key={c.id} className="rounded-2xl border border-ink/20 p-3">
-                    <strong>@{c.author || "?"}</strong> · {c.text}
-                    <div className="mt-2">
-                      <button
-                        onClick={() => {
-                          setReplyTo(c.id);
-                          document.getElementById("reply-box")?.focus();
-                        }}
-                        className="rounded-full border border-ink/30 px-3 py-1 text-xs font-bold hover:border-ember hover:text-ember"
-                      >
-                        Reply to this comment
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {comments.length === 0 && commentPostId && !commentsBusy && (
-              <p className="mt-4 text-sm text-ink/50">No comments yet for this post.</p>
-            )}
-            <div className="mt-4 flex flex-wrap gap-2">
-              <input
-                id="reply-box"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                placeholder={replyTo ? `Replying to ${replyTo.slice(0, 12)}…` : "Write a reply…"}
-                className="min-w-0 flex-1 rounded-xl border-2 border-ink/30 p-3 text-sm outline-none focus:border-ember"
-              />
-              <button
-                onClick={replyToComment}
-                disabled={commentsBusy || !zAccountId}
-                className="rounded-full bg-ink px-5 py-3 font-bold text-white hover:bg-ember disabled:opacity-40"
-              >
-                Post reply
-              </button>
-            </div>
-          </div>
-
-          <button
-            onClick={resetAll}
-            className="mt-6 rounded-full border-2 border-ink px-5 py-3 font-bold hover:border-ember hover:text-ember"
-          >
-            ← Make another video
-          </button>
-        </section>
-      )}
 
       {/* footer note */}
       <section className="mt-14 rounded-3xl bg-ink p-6 text-paper">
@@ -1559,7 +1130,7 @@ export default function StudioPage() {
           <li>Review 2–3 preview frames before you finalize.</li>
           <li>You pick a theme — only after the script is ready.</li>
           <li>Remotion renders a 1080×1920 MP4 with word-by-word captions. No audio baked in.</li>
-          <li>Publish to Instagram now or on a schedule, and reply to comments — via Zernio&apos;s free tier.</li>
+          <li>Download the MP4 + caption and post it yourself on Instagram — no automation, no Meta app needed.</li>
         </ol>
         <p className="mt-3 text-xs text-paper/60">
           Your Anthropic key never leaves your browser except to Anthropic, for

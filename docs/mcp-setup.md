@@ -122,15 +122,12 @@ claude mcp add nirmaanco-video-studio -- npx tsx /absolute/path/to/nirmaanco-vid
 |---|---|
 | `list_niches` | Niches a short can be about. |
 | `suggest_questions` | 3 video questions for a niche (offset rotates). |
-| `generate_script` | 5-beat script + hook rating (score 0–4). Needs the user's own Anthropic key (`apiKey` arg) — BYOAI, never stored. |
+| `generate_script` | 5-beat script + hook rating (score 0–4). No key needed — the server generates with its own key. An `apiKey` arg (your own Anthropic key) is optional, to use Claude instead. |
 | `list_themes` | The 6 cartoon themes. |
 | `start_render` | Render 1080×1920 MP4. Returns a jobId; poll `get_job_status`. |
 | `preview_frames` | Render the 2–3 review frames (JPEGs) for a script + theme, before the full render. Fails fast where the server cannot render. |
 | `get_job_status` | Job status + progress. |
 | `get_download_url` | MP4 link when the job is ready. |
-| `publish_instagram` | Publish the Reel NOW via Zernio. Requires `approved: true` — only after the user reviewed the video and said to publish it. |
-| `schedule_instagram` | Schedule the Reel via Zernio. Requires `approved: true` — only after the user reviewed the video and said to schedule it. |
-| `list_scheduled_posts` | Scheduled posts + status. |
 
 ## Auth — API keys (OAuth is the follow-up)
 
@@ -141,9 +138,9 @@ The hosted server accepts an optional API key per customer:
   then send `Authorization: Bearer <key>`. A wrong or missing key gets
   HTTP 401.
 - With no keys configured the endpoint is open (dev mode). **Set keys in
-  production before enabling Instagram publishing** — without auth, anyone
-  who finds the URL could call `publish_instagram` / `schedule_instagram`
-  with `approved=true` and post using the server's Zernio key.
+  production** — without auth, anyone who finds the URL can call the
+  studio's tools (generate scripts, render videos) on the server's key
+  and compute.
 - On Vercel: Project → Settings → Environment Variables → add
   `MCP_API_KEYS`, then redeploy. Never put keys in the repo.
 - Claude Code passes the header with `--header "Authorization: Bearer
@@ -157,12 +154,9 @@ The hosted server accepts an optional API key per customer:
 
 ## Keys and approval
 
-- **Anthropic key (BYOAI):** `generate_script` takes the user's own key per
-  call. It is never stored server-side. Without a key the tool fails with a
-  clear message — paste a script from ChatGPT/Claude/Muse chat instead.
-- **Instagram scheduling:** `schedule_instagram` refuses unless
-  `approved: true`. Nothing publishes or schedules without the user having
-  reviewed that video and approved it.
-- **Zernio key:** server-side only (`ZERNIO_API_KEY` env var). MCP clients
-  never see it. Instagram publishing is not configured until the owner sets
-  that key — see README §Instagram.
+- **Script generation (no key needed):** `generate_script` runs on the
+  server key (`GEMINI_API_KEY` by default, `ANTHROPIC_API_KEY` if set).
+  A caller may still pass their own Anthropic key (`apiKey` arg) to use
+  Claude instead — it is never stored server-side. Without any server key
+  configured the tool fails with a clear message — paste a script from
+  ChatGPT/Claude/Muse chat instead.

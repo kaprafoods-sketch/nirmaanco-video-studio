@@ -2,8 +2,9 @@
 
 **One question → 5-beat cartoon script → theme → MP4.**
 
-A BYOAI (bring your own AI) cartoon-short generator. The customer types one
-question, Claude writes a scene-by-scene script, the customer picks a theme
+A cartoon-short generator — no key needed from the customer. The customer types one
+question, the server writes a scene-by-scene script (Gemini by default,
+Claude if the owner sets an Anthropic key), the customer picks a theme
 **only after the script is ready**, and Remotion renders a 1080×1920 MP4 with
 word-by-word captions. No audio is baked in — the user adds trending audio
 in-app, the same rule as Nirmaanco production.
@@ -20,12 +21,13 @@ server. No npm, no Node on their machine.
    Business, Health & Body, Space — the app suggests questions for that
    niche (refresh for more), or the user types their own. Video length:
    19 / 30 / 45s, default 30s. No theme picker here.
-2. **Story planner.** Either generate with Claude (user pastes their own
-   Anthropic key) or paste a script copied from ChatGPT / Claude / Muse
-   chat — no key needed. The script is editable beat by beat. The Opening
-   beat gets a **hook rating (0–4)** from the viral-hooks AUDIT mode: each
-   of the four killers passes or flags with the exact offending words
-   quoted, plus a verdict and a one-click rewrite when it fails.
+2. **Story planner.** Generate the script — no key needed from the
+   customer (the server generates with its own key) — or paste a script
+   copied from ChatGPT / Claude / Muse chat. The script is editable beat
+   by beat. The Opening beat gets a **hook rating (0–4)** from the
+   viral-hooks AUDIT mode: each of the four killers passes or flags with
+   the exact offending words quoted, plus a verdict and a one-click
+   rewrite when it fails.
 3. **Review frames.** 2–3 preview frames (first frame, mid-hook, answer
    beat) rendered as Remotion stills — approve the look or go back and
    change the script/theme. Stills only, never a full render for preview.
@@ -36,10 +38,8 @@ server. No npm, no Node on their machine.
    minimal on purpose: one character, one scene, the question does the work.
 5. **Render MP4.** Job status polling + MP4 download. 1080×1920, 30fps,
    word-by-word captions, no baked audio.
-6. **Publish to Instagram.** Connect Instagram (provider OAuth, no Meta
-   app), publish the Reel now or schedule it, and read + reply to comments
-   — all in the app. Nothing publishes without the user clicking Publish /
-   Schedule on this screen.
+6. **Post it yourself.** Download the MP4 + caption and post it on
+   Instagram manually — no automation, no Instagram connect, no Meta app.
 
 ## Connect with MCP — headline feature, top of the home page
 
@@ -57,16 +57,14 @@ key, never embeds it). No key value is ever served by the site.
 - **Local (stdio):** `npm run mcp:stdio` — `mcp/server.ts`. Use this for
   real rendering over MCP (the hosted server cannot render — see below).
 - **Tools (studio-internal only):** `list_niches`, `suggest_questions`,
-  `generate_script` (5-beat + hook rating, BYOAI key per call),
+  `generate_script` (5-beat + hook rating, server key — no key needed),
   `list_themes`, `preview_frames` (2–3 review JPEGs before the render),
-  `start_render`, `get_job_status`, `get_download_url`,
-  `publish_instagram` (publish now, requires `approved: true`),
-  `schedule_instagram` (requires `approved: true`), `list_scheduled_posts`.
+  `start_render`, `get_job_status`, `get_download_url`.
 - **Auth (optional, off unless configured):** set `MCP_API_KEYS` in env to a
   comma-separated list of per-customer keys; clients then send
   `Authorization: Bearer <key>` (Claude Code: `--header "Authorization:
   Bearer <key>"`). With no keys set the endpoint is open — set keys in
-  production before enabling Instagram publishing. OAuth is the follow-up.
+  production. OAuth is the follow-up.
 - **Client differences (honest):** Claude Code, Claude Desktop and Muse
   connect to remote MCP servers directly, with the API key in the header /
   config. **ChatGPT connects via Plugins → Add custom MCP server**
@@ -77,11 +75,11 @@ key, never embeds it). No key value is ever served by the site.
   `docs/mcp-setup.md`. No unofficial wrappers or browser automation are
   used to fake any connection.
 
-## Connect your AI (BYOAI — prominent on the home page)
+## Connect your AI (optional — prominent on the home page)
 
 | Option | Status |
 |---|---|
-| Claude — paste your own Anthropic API key | **Live now** (key stays in your browser only) |
+| Generate on the site — no key needed | **Live now** (server key) |
 | ChatGPT / Muse chat — paste your own script | **Live now** (no key needed) |
 | MCP connect — Claude Code, Muse, ChatGPT | **Live now** (hosted HTTP + local stdio; ChatGPT limited — see above) |
 
@@ -120,31 +118,37 @@ Script generation uses the **`viral-hooks`** skill as its hook engine and
 - The canonical prompt lives in `templates/prompt-pack.md`; the code copy in
   `lib/hook-prompt.ts` must stay in sync with it.
 
-## BYOAI — how keys work
+## Generation — no key from the customer
 
-- The user pastes their own Anthropic API key in the browser. It is kept in
-  **their browser's localStorage only** and sent with each generate request.
-- The server uses it for that one request and never stores, logs or writes it.
-- A server-side `ANTHROPIC_API_KEY` env var is an optional fallback for the
-  owner testing the app. No key anywhere in the repo — `.env.example` only.
+- The server generates scripts with its own key: `GEMINI_API_KEY` env var
+  by default (Gemini 3.5 Flash), `ANTHROPIC_API_KEY` env var if set
+  (Claude, preferred then). The customer never sees a key field and never
+  needs a key of their own.
+- A caller may still pass their own Anthropic key per request (`apiKey`)
+  to generate with Claude instead — kept for existing clients.
+- Providers live in `lib/gemini.ts` / `lib/claude.ts`, routed by
+  `lib/generate.ts`. Both return the same shape (5-beat script + hook
+  rating, or rewritten hook + fresh audit) from the same prompt and the
+  same validation.
 - "Paste your own script" needs no key at all.
+- No key anywhere in the repo — `.env.example` only.
 
 ## Architecture
 
 ```
 Browser (Next.js App Router)
   Step 1  niche + question ──────────┐
-  Step 2  story planner + hook rating│  localStorage: user's key only,
-  Step 3  review frames (stills)     │  + Zernio profile/account ids
+  Step 2  story planner + hook rating│  localStorage: user's key only
+  Step 3  review frames (stills)     │
   Step 4  theme picker (6 themes)    │
-  Step 5  render status polling      │
-  Step 6  Instagram publish/schedule │
+  Step 5  render + download MP4      │
   Top     Connect with MCP panel     │
                                      ▼
 API routes (Node runtime)
-  POST /api/generate-script ──► Anthropic Messages API (claude-sonnet-4-5)
+  POST /api/generate-script ──► server key (Gemini 3.5 Flash by default,
+                                  Claude if ANTHROPIC_API_KEY is set)
                                   system prompt = templates/prompt-pack.md
-  POST /api/rewrite-hook ─────► Anthropic (rewrite a failing hook)
+  POST /api/rewrite-hook ─────► same server key (rewrite a failing hook)
   POST /api/stills ───────────► Remotion stills (2–3 preview frames)
   GET  /api/stills/[id]/[i] ──► one JPEG still
   POST /api/render ───────────► job store (in-memory local / Blob queue on
@@ -155,12 +159,6 @@ API routes (Node runtime)
                                   (claim / complete / fail, WORKER_SECRET auth)
   POST /api/mcp ──────────────► MCP server (Streamable HTTP, same tools
                                   as the stdio server in mcp/server.ts)
-  POST /api/social/connect ───► provider OAuth URL (Zernio)
-  GET  /api/social/callback ──► back to studio with accountId
-  POST /api/social/publish ───► publish now / schedule via provider
-  GET  /api/social/scheduled ─► scheduled posts (store)
-  GET/POST /api/social/comments ► view + reply to comments
-  POST /api/social/publish-due ► cron: sync due schedules' status
 
 Render engine (lib/render.ts)
   1. Remotion Lambda — if REMOTION_LAMBDA_FUNCTION_NAME is set
@@ -172,16 +170,12 @@ Render engine (lib/render.ts)
 MCP (lib/mcp-tools.ts — one server, two transports)
   mcp/server.ts (stdio, `npm run mcp:stdio`) + POST /api/mcp (HTTP)
   Tools: list_niches, suggest_questions, generate_script, list_themes,
-  preview_frames, start_render, get_job_status, get_download_url,
-  publish_instagram (requires approved=true), schedule_instagram
-  (requires approved=true), list_scheduled_posts. Optional API-key auth
-  via MCP_API_KEYS env (see docs/mcp-setup.md).
+  preview_frames, start_render, get_job_status, get_download_url.
+  Optional API-key auth via MCP_API_KEYS env (see docs/mcp-setup.md).
 
-Instagram (lib/social/ — provider interface, swappable)
-  Current provider: Zernio (API v2, https://api.zernio.com/v2).
-  lib/social/zernio.ts implements connect / publish / schedule /
-  comments. Swap by implementing SocialProvider and setting
-  SOCIAL_PROVIDER. See "Instagram" below.
+Instagram: manual posting only — the customer downloads the MP4 +
+  caption and posts it themselves. No automation, no provider, no Meta
+  app. See "Instagram" below.
 
 Remotion composition (remotion/)
   CartoonShort: 1080x1920, 30fps, SVG character, per-beat camera scale,
@@ -192,87 +186,16 @@ Storage
   Renders: OS tmp dir (local) / Lambda S3 bucket (cloud) / Vercel Blob
     store `nvs-render-queue` (VM worker jobs — jobs/*.json, queue.json,
     renders/*.mp4; see lib/blob-jobs.ts).
-  Scheduled posts: data/scheduled-posts.json (file, local) with an
-  in-memory fallback on serverless — same limit as the job store.
 ```
 
-## Instagram — Reels publish + schedule + comments (via Zernio)
+## Instagram — manual posting only
 
-**No direct Meta Graph API integration, by design.** Jatin does not want
-the Meta developer app / app-review hassle, so the app publishes through a
-third-party API-first provider. The end user connects Instagram via the
-provider's OAuth only — no Meta app setup for Jatin or for them.
-
-### Provider choice — price comparison (checked live 2026-12-09)
-
-Deciding rule: **cheapest, preferably FREE.** Requirement: Instagram Reels
-publishing + scheduling + comments (view + reply), all via API.
-
-| Provider | Free tier? | Comments via API? | Cheapest plan covering all three via API |
-|---|---|---|---|
-| **Zernio ✅ (picked)** | **Yes — first 2 accounts free forever, no card, unlimited posts, all features** | **Yes** | **$0** (then $6/acct 3–10, $3 11–100, $1 101+) |
-| Ayrshare | No — 28-day trial only | Yes | Premium $149/mo; Launch $299/mo for end-user use |
-| Blotato | No — 7-day trial, excludes API | Yes | Solo $29/mo — cheapest *paid* verified option |
-| Buffer | Yes — 3 channels, 10 scheduled/channel | **No, at any price** (help centre: API cannot read/reply to comments) | None — fails the comments requirement |
-| Later | No free plan on pricing page | No (no public publishing API) | None |
-| Metricool | Yes — 1 brand, 20 posts/mo | Not verified via API | Advanced $67/mo / $53 annual (API only there) |
-| Postiz | No free cloud (self-host free, but needs your own Meta app — fails the brief) | Not verified | Standard $29/mo / $23 annual *if* confirmed |
-| SocialPilot | No — 14-day trial | No API except Enterprise (contact sales) | None at a published price |
-| Publer | Yes — 3 accts, 10 scheduled/acct | Not verified | Business $10/acct/mo *if* confirmed |
-
-Full report with sources: the comparison was done live on official
-pricing/docs pages on 2026-12-09 (Later / SocialBee / Sendible /
-ContentStudio prices came from secondary summaries citing official pages —
-re-check before paying). Runner-up if Zernio is rejected on vendor risk:
-**Blotato Solo $29/mo**.
-
-**Zernio free-tier limits (honest):** first 2 connected Instagram accounts
-free forever, no credit card, unlimited posts, every feature, 60 req/min.
-Comment replies are free and never count toward the 10,000 outbound
-messages/mo. Instagram's own limits still apply to every provider:
-Business/Creator account only (personal accounts cannot post via API), 100
-posts per rolling 24h, Reels max 15 min / 300 MB, comment lists can lag new
-comments by up to 10 minutes.
-
-**Risks to know:** Zernio is young/small (2025 rebrand of Late /
-getlate.dev, 1–10-person team per secondary reviews) — mitigation: free
-tier means zero sunk cost, and the code sits behind a thin provider
-interface (`lib/social/`) so swapping to Blotato later is a contained
-change. API v1 is supported until **2027-03-07**; this app builds on **API
-v2** (`https://api.zernio.com/v2`, same key). The connect + comments paths
-were mapped from the v1 docs + the official v2 migration guide
-(docs.zernio.com/resources/migrations/migrating-from-v1) — confirm them
-against the live v2 spec when the first API key is created; no key exists
-yet, so no live Zernio call has been made.
-
-### Setup (owner)
-
-1. Sign up at https://zernio.com (no card for the first 2 accounts).
-2. Create an API key: Dashboard → API Keys (shown once). Set it as the
-   server env var `ZERNIO_API_KEY`. Never ship it in the browser bundle.
-3. Optional: `SOCIAL_PROVIDER=zernio` (default), `CRON_SECRET` for the
-   publish-due cron.
-4. End users connect from step 6: the app creates one Zernio profile per
-   user, redirects them to Zernio's OAuth (`instagram_login`, no Facebook
-   Page needed), and stores the returned `accountId` in their browser.
-
-### How scheduling works
-
-Step 6's Schedule button is the approval — nothing is ever published or
-scheduled without the user clicking it on a video they just reviewed, and
-the store records `approvedAt`. The provider publishes at the due time
-(`scheduledFor` + `timezone: Asia/Kolkata`); the app's store
-(`data/scheduled-posts.json`) is the audit trail + list UI, and
-`/api/social/publish-due` (Vercel Cron, daily) syncs due posts' live status.
-
-### What is NOT live yet
-
-No `ZERNIO_API_KEY` exists yet, so the connect / publish / schedule /
-comments calls have **not been run against the real Zernio API** — the code
-is written to the documented v2 endpoints and fails with a clear setup
-message until the key is set. First live test (owner): set the key, connect
-one Instagram Business/Creator account, publish a test Reel, confirm the
-v2 connect/comments paths match the live spec.
+**No Instagram automation, by decision (2026-12-10).** The app does not
+connect Instagram, publish, schedule, or read comments — no provider, no
+Meta developer app, no API keys for posting. The customer downloads the
+finished MP4 + caption from the Render step and posts it themselves in
+the Instagram app, where they add trending audio. That is the whole
+Instagram story for this product.
 
 ## Design system
 
@@ -342,7 +265,7 @@ npm run lambda:deploy   # prints function name + region
 
 | Piece | Cost |
 |---|---|
-| Claude script (BYOAI — user pays Anthropic) | ~₹2 |
+| Script generation (server key — Gemini) | < ₹1 |
 | Remotion render (Lambda, 1080×1920) | ~₹5–9 |
 | Storage / bandwidth | < ₹1 |
 | **Total** | **~₹7–12 per video** |
@@ -358,7 +281,7 @@ subscription prices — the numbers above are estimates, not a quote.
 git clone https://github.com/kaprafoods-sketch/nirmaanco-video-studio
 cd nirmaanco-video-studio
 npm install
-cp .env.example .env.local   # optional; BYOAI needs no server key
+cp .env.example .env.local   # set GEMINI_API_KEY for local generation
 npm run dev                  # http://localhost:3000
 ```
 
@@ -381,14 +304,9 @@ projects.
   make renders instant. Until then the VM render worker handles cloud
   renders (5–8 minutes each, ~100/month on the Blob Hobby budget) — the
   live site queues instead of refusing.
-- **Zernio API key for Instagram publishing** — free signup at zernio.com
-  (first 2 accounts free, no card); create a key and set `ZERNIO_API_KEY`
-  on the server. Until then the Publish step shows a clear setup message
-  instead of pretending to work. First live test after the key: connect one
-  Instagram Business/Creator account, publish a test Reel, confirm the v2
-  connect/comments paths against the live spec.
-- **Nothing else for v1.** No Anthropic key of his is needed anywhere — users
-  bring their own. No payments wired (pricing page is a placeholder).
+- **Nothing else for v1.** No Anthropic key of his is needed anywhere —
+  generation runs on the server Gemini key. No payments wired (pricing
+  page is a placeholder).
 - Optional later: a custom domain, a real database for job history (v1 uses
   an in-memory job store — jobs vanish on server restart), Vercel Blob/S3
   for durable MP4 downloads.
